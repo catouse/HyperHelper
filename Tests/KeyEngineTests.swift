@@ -7,10 +7,9 @@ final class KeyEngineTests: XCTestCase {
     private let hyper: KeyModifiers = [.rightControl, .rightShift, .rightOption, .rightCommand]
 
     private func key(_ code: UInt16, _ down: Bool, _ time: TimeInterval,
-                     _ physical: KeyModifiers = [], repeating: Bool = false,
-                     language: String = "en") -> [KeyOutput] {
+                     _ physical: KeyModifiers = [], repeating: Bool = false) -> [KeyOutput] {
         engine.handle(.key(code, down: down, repeating: repeating),
-                      physical: physical, at: time, language: language)
+                      physical: physical, at: time)
     }
 
     private func tapSpace() -> [KeyOutput] {
@@ -137,31 +136,27 @@ final class KeyEngineTests: XCTestCase {
         XCTAssertEqual(key(0, false, 2.3), [.forward([])])
     }
 
-    func testLeftAndRightCommandUseLanguageAtPress() {
-        _ = key(55, true, 0, .leftCommand, language: "zh-Hans")
-        XCTAssertEqual(key(55, false, 0.1), tapSpace())
-        _ = key(55, true, 0.2, .leftCommand, language: "en-US")
-        XCTAssertEqual(key(55, false, 0.3), [])
-        _ = key(54, true, 0.4, .rightCommand, language: "en")
-        XCTAssertEqual(key(54, false, 0.5), tapSpace())
-        _ = key(54, true, 0.6, .rightCommand, language: "zh-Hans")
-        XCTAssertEqual(key(54, false, 0.7), [])
+    func testSoloCommandTapsRequestTheirBoundSource() {
+        _ = key(55, true, 0, .leftCommand)
+        XCTAssertEqual(key(55, false, 0.1), [.selectInputSource(.leftCommand)])
+        _ = key(54, true, 0.2, .rightCommand)
+        XCTAssertEqual(key(54, false, 0.3), [.selectInputSource(.rightCommand)])
     }
 
     func testCommandCopyClickAndScrollCancelTap() {
         for partner in [KeyInput.key(8, down: true, repeating: false),
                         .pointer(engages: true)] {
-            _ = key(55, true, 0, .leftCommand, language: "zh")
-            XCTAssertEqual(engine.handle(partner, physical: .leftCommand, at: 0.1, language: "zh"),
+            _ = key(55, true, 0, .leftCommand)
+            XCTAssertEqual(engine.handle(partner, physical: .leftCommand, at: 0.1),
                            [.modifier(55, modifiers: .leftCommand), .forward(.leftCommand)])
-            XCTAssertEqual(engine.handle(.pointer(engages: false), physical: .leftCommand, at: 0.12, language: "zh"),
+            XCTAssertEqual(engine.handle(.pointer(engages: false), physical: .leftCommand, at: 0.12),
                            [.forward(.leftCommand)])
             XCTAssertEqual(key(55, false, 0.2), [.modifier(55, modifiers: [])])
         }
     }
 
     func testCommandTabAndShiftTabDeliverAtTabDown() {
-        _ = key(55, true, 0, .leftCommand, language: "zh")
+        _ = key(55, true, 0, .leftCommand)
         XCTAssertEqual(key(48, true, 0.1, .leftCommand),
                        [.modifier(55, modifiers: .leftCommand), .forward(.leftCommand)])
         XCTAssertEqual(key(55, false, 0.11), [.modifier(55, modifiers: [])])
@@ -174,7 +169,7 @@ final class KeyEngineTests: XCTestCase {
 
     func testCommandPressedWithOtherPhysicalModifiersPassesThrough() {
         _ = key(56, true, 0, .leftShift)
-        XCTAssertEqual(key(54, true, 0.1, [.leftShift, .rightCommand], language: "en"),
+        XCTAssertEqual(key(54, true, 0.1, [.leftShift, .rightCommand]),
                        [.forward([.leftShift, .rightCommand])])
         XCTAssertEqual(key(54, false, 0.2, .leftShift), [.forward(.leftShift)])
     }
@@ -217,7 +212,7 @@ final class KeyEngineTests: XCTestCase {
     }
 
     func testResetUsesCurrentPhysicalModifiersAfterMissedRelease() {
-        _ = key(55, true, 0, .leftCommand, language: "zh")
+        _ = key(55, true, 0, .leftCommand)
         _ = key(8, true, 0.1, .leftCommand)
         XCTAssertEqual(engine.reset(physical: []), [.modifier(55, modifiers: [])])
         XCTAssertEqual(engine.reset(physical: .rightOption), [])

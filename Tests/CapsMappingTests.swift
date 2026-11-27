@@ -36,4 +36,25 @@ final class CapsMappingTests: XCTestCase {
         XCTAssertTrue(CapsProxy.hasCaps(remaining))
         XCTAssertTrue((remaining as NSArray).isEqual(to: external))
     }
+
+    func testFailedRestoreCanRetryWithoutChangingOtherMappings() {
+        let proxy = CapsProxy.candidates[0].usage
+        let external: CapsProxy.Pairs = [[CapsProxy.source: UInt64(123), CapsProxy.destination: UInt64(456)]]
+        var mappings = external + [CapsProxy.pair(proxy)]
+        XCTAssertFalse(CapsProxy.restore(proxy, from: mappings) { _ in false })
+        XCTAssertTrue(CapsProxy.hasCaps(mappings))
+        XCTAssertTrue(CapsProxy.restore(proxy, from: mappings) { restored in
+            mappings = restored
+            return true
+        })
+        XCTAssertTrue((mappings as NSArray).isEqual(to: external))
+        XCTAssertTrue(CapsProxy.restore(proxy, from: mappings) { _ in
+            XCTFail("A restored keyboard should not receive another write")
+            return false
+        })
+        XCTAssertFalse(CapsProxy.restore(proxy, from: nil) { _ in
+            XCTFail("Unreadable mappings should survive a retry")
+            return true
+        })
+    }
 }

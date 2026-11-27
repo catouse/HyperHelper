@@ -2,6 +2,10 @@ import AppKit
 import ApplicationServices
 import ServiceManagement
 
+extension Set where Element == KeyRule {
+    var effectiveRules: Self { contains(.caps) ? self : subtracting([.comma, .period]) }
+}
+
 final class RulePreferences {
     private let defaults: UserDefaults
     var rules: Set<KeyRule> {
@@ -34,6 +38,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let statusLine = NSMenuItem()
     private let statusSeparator = NSMenuItem.separator()
     private let pauseItem = NSMenuItem()
+    private let retryItem = NSMenuItem(title: "重试恢复 Caps Lock", action: #selector(retryRestoration), keyEquivalent: "")
     private var settings: SettingsWindow?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -42,12 +47,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self?.issue = issue
             self?.render()
         }
+        service.onInputSourcesChange = { [weak self] in self?.renderInputSources() }
+        service.onTestChord = { [weak self] in self?.settings?.didRecognizeTestChord() }
         applyRules()
         let defaults = UserDefaults.standard
-        if !preferences.paused, !preferences.rules.isEmpty, !AXIsProcessTrusted(),
-           !defaults.bool(forKey: "didShowAccessHelp") {
-            defaults.set(true, forKey: "didShowAccessHelp")
+        if service.restorationIssue != nil && !preferences.showMenuBarIcon {
             openSettings()
+        } else if !preferences.paused, !preferences.rules.effectiveRules.isEmpty {
+            if !AXIsProcessTrusted(), !defaults.bool(forKey: "didShowAccessHelp") {
+                defaults.set(true, forKey: "didShowAccessHelp")
+                openSettings()
+            } else if defaults.bool(forKey: "awaitingAccessSetup") {
+                openSettings()
+            }
         }
     }
 
@@ -77,6 +89,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.autoenablesItems = false
         statusLine.isEnabled = false
         menu.addItem(statusLine)
+        retryItem.target = self
+        menu.addItem(retryItem)
         menu.addItem(statusSeparator)
         pauseItem.target = self
         pauseItem.action = #selector(togglePause)
@@ -101,13 +115,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func applyRules() {
-        service.update(rules: preferences.rules, paused: preferences.paused)
+        service.update(rules: preferences.rules.effectiveRules, paused: preferences.paused)
         render()
+    }
+
+    @objc private func retryRestoration() {
+        service.refresh()
+    }
+
+    private func renderInputSources() {
+        let sources = service.inputSources
+        settings?.renderInputSources(sources.options, leftID: sources.targetID(for: .leftCommand),
+                                     rightID: sources.targetID(for: .rightCommand))
     }
 
     @objc private func openSettings() {
         if settings == nil {
             let window = SettingsWindow()
+            window.onTryKeysChange = { [weak self] in self?.service.setTestingChord($0) }
+            window.onRetry = { [weak self] in self?.retryRestoration() }
+            window.onInputSourceChange = { [weak self] rule, id in
+                self?.service.bindInputSource(id, to: rule)
+            }
             window.onRuleChange = { [weak self] in self?.change($0, enabled: $1) }
             window.onMenuBarIconChange = { [weak self] visible in
                 guard let self else { return }
@@ -118,12 +147,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             window.onTogglePause = { [weak self] in self?.togglePause() }
             window.onLoginChange = { [weak self] in self?.changeLogin(enabled: $0) }
             window.onAccess = { [weak self] in
+                UserDefaults.standard.set(true, forKey: "awaitingAccessSetup")
                 self?.service.requestAccess()
                 if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
                     NSWorkspace.shared.open(url)
                 }
             }
             settings = window
+            renderInputSources()
         }
         service.refresh()
         render()
@@ -147,18 +178,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func render() {
-        let rules = preferences.rules
+        let rules = preferences.rules.effectiveRules
         let paused = preferences.paused
         let needsAccess = !paused && !rules.isEmpty && !AXIsProcessTrusted()
-        let problem = needsAccess ? "需要辅助功能权限" : issue
+        let problem = service.restorationIssue ?? (needsAccess ? "需要辅助功能权限" : issue)
         let state: String
         let image: NSImage?
-        if paused || rules.isEmpty {
-            state = paused ? "已暂停" : "所有规则均已关闭"
-            image = NSImage(systemSymbolName: "pause.circle", accessibilityDescription: state)
-        } else if let problem {
+        if let problem {
             state = problem
             image = NSImage(systemSymbolName: "exclamationmark.triangle", accessibilityDescription: state)
+        } else if paused || rules.isEmpty {
+            state = paused ? "已暂停" : "当前没有可生效的规则"
+            image = NSImage(systemSymbolName: "pause.circle", accessibilityDescription: state)
         } else {
             state = "已启用"
             image = NSImage(named: "StatusIcon")
@@ -172,10 +203,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         pauseItem.title = paused ? "恢复全部规则" : "暂停全部规则"
         statusLine.title = state
-        statusLine.isHidden = paused || (!rules.isEmpty && problem == nil)
+        retryItem.isHidden = service.restorationIssue == nil
+        statusLine.isHidden = problem == nil && (paused || !rules.isEmpty)
         statusSeparator.isHidden = statusLine.isHidden
-        settings?.render(rules: rules, paused: paused, issue: problem,
+        let defaults = UserDefaults.standard
+        let accessJustGranted = settings != nil && defaults.bool(forKey: "awaitingAccessSetup")
+            && !paused && !rules.isEmpty && !needsAccess
+        settings?.render(rules: preferences.rules, paused: paused, issue: problem,
                          needsAccess: needsAccess, login: SMAppService.mainApp.status, loginError: loginError,
-                         showMenuBarIcon: preferences.showMenuBarIcon)
+                         showMenuBarIcon: preferences.showMenuBarIcon, canTryKeys: service.canTestChord,
+                         canRetry: !retryItem.isHidden, accessJustGranted: accessJustGranted)
+        if accessJustGranted { defaults.removeObject(forKey: "awaitingAccessSetup") }
     }
 }

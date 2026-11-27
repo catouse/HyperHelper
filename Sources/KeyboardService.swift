@@ -37,8 +37,32 @@ struct EventModifiers {
     }
 }
 
+struct CapsChordTrial {
+    enum Result { case pass, recognized, consume }
+
+    var waiting = false
+    private(set) var consumingJ = false
+
+    mutating func handle(_ input: KeyInput, capsChord: Bool, outputs: [KeyOutput]) -> Result {
+        guard case let .key(code, down, repeating) = input, code == kVK_ANSI_J else { return .pass }
+        if !down || repeating {
+            let consume = consumingJ
+            if !down { consumingJ = false }
+            return consume ? .consume : .pass
+        }
+        let hyper: KeyModifiers = [.rightShift, .rightControl, .rightOption, .rightCommand]
+        consumingJ = waiting && capsChord && outputs.contains(.forward(hyper))
+        guard consumingJ else { return .pass }
+        waiting = false
+        return .recognized
+    }
+}
+
 final class KeyboardService {
     var onStatusChange: ((String?) -> Void)?
+    var onInputSourcesChange: (() -> Void)?
+    var onTestChord: (() -> Void)?
+    let inputSources = InputSources()
     private let engine = KeyEngine()
     private let caps = CapsMapping()
     private let source = CGEventSource(stateID: .privateState)
@@ -53,10 +77,14 @@ final class KeyboardService {
     private var scheduledTime: TimeInterval?
     private var lastEventTime: TimeInterval = 0
     private var physical: KeyModifiers = []
-    private var language = ""
+    private var inputSourceFailure: KeyRule?
+    private var trial = CapsChordTrial()
     private var lastFlags: CGEventFlags = []
     private var observingSecureInput = false
     private var observers: [(NotificationCenter, NSObjectProtocol)] = []
+
+    var restorationIssue: String? { caps.restorationIssue }
+    var canTestChord: Bool { tap != nil && caps.proxyKeyCode != nil && !observingSecureInput }
 
     init() {
         caps.onDeviceRemoval = { [weak self] in self?.cancelGestures(resync: true) }
@@ -72,7 +100,10 @@ final class KeyboardService {
         observe(workspace, NSWorkspace.sessionDidBecomeActiveNotification) { $0.resume() }
         observe(workspace, NSWorkspace.didActivateApplicationNotification) { $0.checkSecureInput() }
         observe(DistributedNotificationCenter.default(),
-                Notification.Name(kTISNotifySelectedKeyboardInputSourceChanged as String)) { $0.readLanguage() }
+                Notification.Name(kTISNotifyEnabledKeyboardInputSourcesChanged as String)) { service in
+            service.inputSources.refresh()
+            service.inputSourcesDidChange()
+        }
     }
 
     private func observe(_ center: NotificationCenter, _ name: Notification.Name,
@@ -86,6 +117,7 @@ final class KeyboardService {
     func update(rules: Set<KeyRule>, paused: Bool) {
         if self.rules != rules || self.paused != paused { cancelGestures() }
         self.rules = rules
+        if let inputSourceFailure, !rules.contains(inputSourceFailure) { self.inputSourceFailure = nil }
         self.paused = paused
         engine.enabled = rules
         refresh()
@@ -97,10 +129,27 @@ final class KeyboardService {
         refresh()
     }
 
+    func setTestingChord(_ enabled: Bool) {
+        trial.waiting = enabled && canTestChord
+    }
+
+    func bindInputSource(_ id: String, to rule: KeyRule) {
+        inputSources.bind(id, to: rule)
+        inputSourcesDidChange(rule)
+    }
+
+    private func inputSourcesDidChange(_ rule: KeyRule? = nil) {
+        onInputSourcesChange?()
+        if inputSourceFailure != nil, rule == nil || rule == inputSourceFailure {
+            inputSourceFailure = nil
+            if tap != nil { reportStatus() }
+        }
+    }
+
     func refresh() {
         guard !paused, !rules.isEmpty, !suspended else {
             stopCapture()
-            onStatusChange?(nil)
+            onStatusChange?(caps.restorationIssue)
             return
         }
         guard AXIsProcessTrusted() else {
@@ -114,7 +163,6 @@ final class KeyboardService {
                 onStatusChange?("无法接入键盘事件，请检查辅助功能授权后重试")
                 return
             }
-            readLanguage()
             physical = EventModifiers.read(CGEventSource.flagsState(.hidSystemState), previous: [])
         }
         engine.repeatDelay = NSEvent.keyRepeatDelay
@@ -134,6 +182,7 @@ final class KeyboardService {
     private func suspend() {
         suspended = true
         stopCapture()
+        onStatusChange?(caps.restorationIssue)
     }
 
     private func resume() {
@@ -141,16 +190,12 @@ final class KeyboardService {
         refresh()
     }
 
-    private func readLanguage() {
-        guard let input = TISCopyCurrentKeyboardInputSource()?.takeRetainedValue(),
-              let value = TISGetInputSourceProperty(input, kTISPropertyInputSourceLanguages)
-        else { language = ""; return }
-        let languages = Unmanaged<CFArray>.fromOpaque(value).takeUnretainedValue() as? [String]
-        language = languages?.first ?? ""
-    }
-
     private func reportStatus() {
-        onStatusChange?(rules.contains(.caps) ? caps.issue : nil)
+        let sourceIssue = inputSourceFailure.map {
+            let side = $0 == .leftCommand ? "左" : "右"
+            return "无法切换输入源，请在设置中确认\(side) Command 的目标。"
+        }
+        onStatusChange?(caps.restorationIssue ?? (rules.contains(.caps) ? caps.issue : nil) ?? sourceIssue)
     }
 
     private func stopCapture() {
@@ -162,12 +207,15 @@ final class KeyboardService {
         runLoopSource = nil
         caps.stop()
         physical = []
+        trial = CapsChordTrial()
     }
 
     private func checkSecureInput() {
         let secure = IsSecureEventInputEnabled()
-        if secure != observingSecureInput { cancelGestures(resync: true) }
+        guard secure != observingSecureInput else { return }
         observingSecureInput = secure
+        cancelGestures(resync: true)
+        if tap != nil { reportStatus() }
     }
 
     private static let pointerDown: Set<CGEventType> = [
@@ -248,9 +296,12 @@ final class KeyboardService {
         } else {
             input = .pointer(engages: Self.pointerDown.contains(type))
         }
-        let outputs = engine.handle(input, physical: physical, at: now, language: language)
-        let forward = deliver(outputs, original: event, proxy: proxy)
+        let outputs = engine.handle(input, physical: physical, at: now)
+        let testResult = trial.waiting || trial.consumingJ
+            ? trial.handle(input, capsChord: engine.isCapsChord, outputs: outputs) : .pass
+        let forward = deliver(outputs, original: testResult == .pass ? event : nil, proxy: proxy)
         schedule()
+        if testResult == .recognized { onTestChord?() }
         return forward ? Unmanaged.passUnretained(event) : nil
     }
 
@@ -317,6 +368,16 @@ final class KeyboardService {
                 post(code: code, down: down, repeatKey: repeating, modifier: false, sides: modifiers, proxy: proxy)
             case .toggleCapsLock:
                 caps.toggleLock()
+            case .selectInputSource(let rule):
+                if !inputSources.select(for: rule) {
+                    if inputSourceFailure != rule {
+                        inputSourceFailure = rule
+                        reportStatus()
+                    }
+                } else if inputSourceFailure == rule {
+                    inputSourceFailure = nil
+                    reportStatus()
+                }
             }
         }
         return forward

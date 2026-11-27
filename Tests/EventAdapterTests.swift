@@ -3,6 +3,32 @@ import XCTest
 @testable import HyperHelper
 
 final class EventAdapterTests: XCTestCase {
+    func testTrialRecognizesOnlyTheActualCapsChordAndConsumesTheWholeJPress() {
+        let engine = KeyEngine()
+        var trial = CapsChordTrial()
+        var time: TimeInterval = 0
+        func send(_ input: KeyInput, physical: KeyModifiers = []) -> CapsChordTrial.Result {
+            time += 0.01
+            let outputs = engine.handle(input, physical: physical, at: time)
+            return trial.handle(input, capsChord: engine.isCapsChord, outputs: outputs)
+        }
+        let jDown = KeyInput.key(38, down: true, repeating: false)
+        let jUp = KeyInput.key(38, down: false, repeating: false)
+        let hyper: KeyModifiers = [.rightShift, .rightControl, .rightOption, .rightCommand]
+        trial.waiting = true
+        XCTAssertEqual(send(jDown, physical: hyper), .pass)
+        XCTAssertEqual(send(jUp), .pass)
+        XCTAssertTrue(trial.waiting)
+        XCTAssertEqual(send(.key(KeyEngine.capsProxy, down: true, repeating: false)), .pass)
+        XCTAssertEqual(send(jDown), .recognized)
+        XCTAssertFalse(trial.waiting)
+        XCTAssertEqual(send(.key(KeyEngine.capsProxy, down: false, repeating: false)), .pass)
+        XCTAssertEqual(send(.key(38, down: true, repeating: true)), .consume)
+        XCTAssertEqual(send(jUp), .consume)
+        XCTAssertEqual(send(jDown), .pass)
+        XCTAssertEqual(send(jUp), .pass)
+    }
+
     func testWritesBothModifierFamiliesAndSidesPreservingUnrelatedFlags() {
         let base: CGEventFlags = [.maskCommand, .maskNumericPad, .maskAlphaShift, .maskSecondaryFn]
         let target: KeyModifiers = [.leftShift, .rightOption, .rightControl]

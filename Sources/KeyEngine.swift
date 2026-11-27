@@ -43,6 +43,7 @@ enum KeyOutput: Equatable {
     case key(UInt16, down: Bool, repeating: Bool, modifiers: KeyModifiers)
     case modifier(UInt16, modifiers: KeyModifiers)
     case toggleCapsLock
+    case selectInputSource(KeyRule)
 }
 
 final class KeyEngine {
@@ -61,7 +62,6 @@ final class KeyEngine {
         var phase = Phase.pending
         var alone = true
         let started: TimeInterval
-        let switchInput: Bool
     }
 
     private var presses: [UInt16: Press] = [:]
@@ -72,6 +72,7 @@ final class KeyEngine {
     private var delivered: KeyModifiers = []
 
     var activeTriggerCodes: [UInt16] { Array(presses.keys) + capturedPunctuation }
+    var isCapsChord: Bool { presses[Self.capsProxy]?.phase == .chord }
 
     var nextDeadline: TimeInterval? {
         var next = repeatAt
@@ -137,7 +138,7 @@ final class KeyEngine {
         }
     }
 
-    private func startPress(_ code: UInt16, at time: TimeInterval, language: String) -> Bool {
+    private func startPress(_ code: UInt16, at time: TimeInterval) -> Bool {
         guard let rule = rule(for: code), enabled.contains(rule) else { return false }
         let otherModifiers = effectiveModifiers().subtracting(KeyModifiers.forKey(code))
         if (rule == .leftCommand || rule == .rightCommand) && !otherModifiers.isEmpty { return false }
@@ -146,14 +147,7 @@ final class KeyEngine {
         if rule == .tab && !otherModifiers.isDisjoint(with: [.leftCommand, .rightCommand, .leftShift, .rightShift]) {
             return false
         }
-        let wantsLanguage: String?
-        switch rule {
-        case .leftCommand: wantsLanguage = "en"
-        case .rightCommand: wantsLanguage = "zh"
-        default: wantsLanguage = nil
-        }
-        let switchInput = wantsLanguage.map { !language.lowercased().hasPrefix($0) } ?? false
-        presses[code] = Press(started: time, switchInput: switchInput)
+        presses[code] = Press(started: time)
         return true
     }
 
@@ -182,8 +176,9 @@ final class KeyEngine {
             publish(flags.union(.rightControl), into: &output)
             publish(flags, into: &output)
         case Self.capsProxy: sendTap(Self.space, with: flags.union(.leftControl), into: &output)
-        default:
-            if press.switchInput { sendTap(Self.space, with: flags.union(.leftControl), into: &output) }
+        case 55: output.append(.selectInputSource(.leftCommand))
+        case 54: output.append(.selectInputSource(.rightCommand))
+        default: break
         }
     }
 
@@ -205,8 +200,7 @@ final class KeyEngine {
         return true
     }
 
-    func handle(_ input: KeyInput, physical current: KeyModifiers,
-                at time: TimeInterval, language: String) -> [KeyOutput] {
+    func handle(_ input: KeyInput, physical current: KeyModifiers, at time: TimeInterval) -> [KeyOutput] {
         if !discardedSources.isEmpty, case let .key(code, down, repeating) = input,
            discardedSources.contains(code) {
             if !repeating { discardedSources.remove(code) }
@@ -256,7 +250,7 @@ final class KeyEngine {
                     repeatAt = nil
                 }
                 engagePresses()
-                if startPress(code, at: time, language: language) {
+                if startPress(code, at: time) {
                     publish(effectiveModifiers(), into: &output)
                     return output
                 }
