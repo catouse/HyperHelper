@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     width="1024" height="1024" viewBox="0 0 256 256">
+  <title>HyperHelper</title>
+  <defs>
+    <path id="base" d="M85 22H171C193 22 207 25 217 36C226 46 229 60 230 82L233 163C234 188 232 204 220 217C209 229 193 233 170 233H86C63 233 47 229 36 217C24 204 22 188 23 163L26 82C27 60 30 46 39 36C49 25 63 22 85 22Z"/>
+    <path id="face" d="M85 22H171C192 22 206 25 215 35C224 45 226 58 226 78L225 149C225 170 222 184 211 194C200 204 185 207 165 207H91C71 207 56 204 45 194C34 184 31 170 31 149L30 78C30 58 32 45 41 35C50 25 64 22 85 22Z"/>
+    <path id="astroid" d="M12.983 21.186a1 1 0 0 1-1.966 0 10 10 0 0 0-8.203-8.203 1 1 0 0 1 0-1.966 10 10 0 0 0 8.203-8.203 1 1 0 0 1 1.966 0 10 10 0 0 0 8.203 8.203 1 1 0 0 1 0 1.966 10 10 0 0 0-8.203 8.203Z"/>
+    <linearGradient id="skirt" x1="0" y1=".8" x2="1" y2=".35" gradientUnits="objectBoundingBox">
+      <stop stop-color="#194d52"/>
+      <stop offset=".18" stop-color="#133e42"/>
+      <stop offset=".54" stop-color="#153b41"/>
+      <stop offset=".85" stop-color="#102f36"/>
+      <stop offset="1" stop-color="#092a32"/>
+    </linearGradient>
+    <linearGradient id="keytop" x1="0" y1="0" x2=".82" y2="1">
+      <stop stop-color="#4a8c86"/>
+      <stop offset=".35" stop-color="#2d706e"/>
+      <stop offset=".72" stop-color="#205557"/>
+      <stop offset="1" stop-color="#1d4a50"/>
+    </linearGradient>
+    <radialGradient id="dish" cx=".83" cy="1.1" r=".83">
+      <stop stop-color="#65aaa0" stop-opacity=".34"/>
+      <stop offset=".73" stop-color="#40837e" stop-opacity=".06"/>
+      <stop offset="1" stop-color="#40837e" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="rim" x1=".2" y1="0" x2=".57" y2="1">
+      <stop stop-color="#d2f6d9" stop-opacity=".61"/>
+      <stop offset=".4" stop-color="#7fb5a9" stop-opacity=".3"/>
+      <stop offset=".75" stop-color="#183e40" stop-opacity=".16"/>
+      <stop offset="1" stop-color="#a4d1ba" stop-opacity=".34"/>
+    </linearGradient>
+    <linearGradient id="enamel" x1=".17" y1=".06" x2=".83" y2=".95">
+      <stop stop-color="#faffd2"/>
+      <stop offset=".4" stop-color="#e6ffa9"/>
+      <stop offset=".74" stop-color="#c9f48b"/>
+      <stop offset="1" stop-color="#ade47d"/>
+    </linearGradient>
+    <filter id="shadow" x="-.15" y="-.15" width="1.3" height="1.4">
+      <feGaussianBlur stdDeviation="2.4"/>
+    </filter>
+  </defs>
+  <use xlink:href="#base" transform="translate(0 2)" fill="#0a1c20" opacity=".27" filter="url(#shadow)"/>
+  <use xlink:href="#base" fill="url(#skirt)"/>
+  <use xlink:href="#face" fill="url(#keytop)"/>
+  <use xlink:href="#face" fill="url(#dish)" stroke="url(#rim)" stroke-width=".8"/>
+  <g transform="translate(128 113) scale(5.55 5.35) translate(-12 -12)" fill="none" stroke-linejoin="round">
+    <use xlink:href="#astroid" transform="translate(0 .31)" stroke="#154a46" stroke-width="2.65"/>
+    <use xlink:href="#astroid" transform="translate(0 .14)" stroke="#82bd78" stroke-width="2.47"/>
+    <use xlink:href="#astroid" stroke="url(#enamel)" stroke-width="2.45"/>
+  </g>
+</svg>

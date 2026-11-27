@@ -1,0 +1,37 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 77;
+	objects = {
+		000000000000000000000001 = { isa = PBXProject; attributes = { BuildIndependentTargetsInParallel = YES; LastSwiftUpdateCheck = 1600; LastUpgradeCheck = 1600; }; buildConfigurationList = 000000000000000000000014; developmentRegion = "zh-Hans"; knownRegions = ("zh-Hans", en, Base); mainGroup = 000000000000000000000002; preferredProjectObjectVersion = 77; productRefGroup = 000000000000000000000005; projectDirPath = ""; projectRoot = ""; targets = (000000000000000000000008, 000000000000000000000009); };
+		000000000000000000000002 = { isa = PBXGroup; children = (000000000000000000000003, 000000000000000000000012, 000000000000000000000004, 000000000000000000000005); sourceTree = "<group>"; };
+		000000000000000000000003 = { isa = PBXFileSystemSynchronizedRootGroup; path = Sources; sourceTree = "<group>"; };
+		000000000000000000000004 = { isa = PBXFileSystemSynchronizedRootGroup; path = Tests; sourceTree = "<group>"; };
+		000000000000000000000005 = { isa = PBXGroup; name = Products; children = (000000000000000000000006, 000000000000000000000007); sourceTree = "<group>"; };
+		000000000000000000000006 = { isa = PBXFileReference; explicitFileType = wrapper.application; path = HyperHelper.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		000000000000000000000007 = { isa = PBXFileReference; explicitFileType = wrapper.cfbundle; path = HyperHelperTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		000000000000000000000008 = { isa = PBXNativeTarget; buildConfigurationList = 000000000000000000000015; buildPhases = (00000000000000000000000A, 00000000000000000000000B, 00000000000000000000000C); buildRules = (); dependencies = (); fileSystemSynchronizedGroups = (000000000000000000000003); name = HyperHelper; productName = HyperHelper; productReference = 000000000000000000000006; productType = "com.apple.product-type.application"; };
+		000000000000000000000009 = { isa = PBXNativeTarget; buildConfigurationList = 000000000000000000000016; buildPhases = (00000000000000000000000D, 00000000000000000000000E, 00000000000000000000000F); buildRules = (); dependencies = (000000000000000000000010); fileSystemSynchronizedGroups = (000000000000000000000004); name = HyperHelperTests; productName = HyperHelperTests; productReference = 000000000000000000000007; productType = "com.apple.product-type.bundle.unit-test"; };
+		00000000000000000000000A = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		00000000000000000000000B = { isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		00000000000000000000000C = { isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (000000000000000000000013); runOnlyForDeploymentPostprocessing = 0; };
+		00000000000000000000000D = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		00000000000000000000000E = { isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		00000000000000000000000F = { isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		000000000000000000000010 = { isa = PBXTargetDependency; target = 000000000000000000000008; targetProxy = 000000000000000000000011; };
+		000000000000000000000011 = { isa = PBXContainerItemProxy; containerPortal = 000000000000000000000001; proxyType = 1; remoteGlobalIDString = 000000000000000000000008; remoteInfo = HyperHelper; };
+		000000000000000000000012 = { isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		000000000000000000000013 = { isa = PBXBuildFile; fileRef = 000000000000000000000012; };
+		000000000000000000000014 = { isa = XCConfigurationList; buildConfigurations = (000000000000000000000017, 000000000000000000000018); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		000000000000000000000015 = { isa = XCConfigurationList; buildConfigurations = (000000000000000000000019, 00000000000000000000001A); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		000000000000000000000016 = { isa = XCConfigurationList; buildConfigurations = (00000000000000000000001B, 00000000000000000000001C); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		000000000000000000000017 = { isa = XCBuildConfiguration; buildSettings = { MACOSX_DEPLOYMENT_TARGET = 13.0; SDKROOT = macosx; SWIFT_VERSION = 5.0; CLANG_ENABLE_MODULES = YES; CLANG_ENABLE_OBJC_ARC = YES; CODE_SIGN_IDENTITY = "-"; ENABLE_TESTABILITY = YES; DEBUG_INFORMATION_FORMAT = dwarf; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG; }; name = Debug; };
+		000000000000000000000018 = { isa = XCBuildConfiguration; buildSettings = { MACOSX_DEPLOYMENT_TARGET = 13.0; SDKROOT = macosx; SWIFT_VERSION = 5.0; CLANG_ENABLE_MODULES = YES; CLANG_ENABLE_OBJC_ARC = YES; CODE_SIGN_IDENTITY = "-"; DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym"; SWIFT_COMPILATION_MODE = wholemodule; SWIFT_OPTIMIZATION_LEVEL = "-O"; }; name = Release; };
+		000000000000000000000019 = { isa = XCBuildConfiguration; buildSettings = { ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; GENERATE_INFOPLIST_FILE = YES; PRODUCT_BUNDLE_IDENTIFIER = local.hyperhelper.mac; PRODUCT_NAME = "$(TARGET_NAME)"; CURRENT_PROJECT_VERSION = 1; MARKETING_VERSION = 1.0; INFOPLIST_KEY_LSUIElement = YES; INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities"; INFOPLIST_KEY_NSHumanReadableCopyright = ""; ENABLE_HARDENED_RUNTIME = YES; }; name = Debug; };
+		00000000000000000000001A = { isa = XCBuildConfiguration; buildSettings = { ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; GENERATE_INFOPLIST_FILE = YES; PRODUCT_BUNDLE_IDENTIFIER = local.hyperhelper.mac; PRODUCT_NAME = "$(TARGET_NAME)"; CURRENT_PROJECT_VERSION = 1; MARKETING_VERSION = 1.0; INFOPLIST_KEY_LSUIElement = YES; INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities"; INFOPLIST_KEY_NSHumanReadableCopyright = ""; ENABLE_HARDENED_RUNTIME = YES; }; name = Release; };
+		00000000000000000000001B = { isa = XCBuildConfiguration; buildSettings = { GENERATE_INFOPLIST_FILE = YES; PRODUCT_BUNDLE_IDENTIFIER = local.hyperhelper.tests; PRODUCT_NAME = "$(TARGET_NAME)"; BUNDLE_LOADER = "$(TEST_HOST)"; TEST_HOST = "$(BUILT_PRODUCTS_DIR)/HyperHelper.app/Contents/MacOS/HyperHelper"; }; name = Debug; };
+		00000000000000000000001C = { isa = XCBuildConfiguration; buildSettings = { GENERATE_INFOPLIST_FILE = YES; PRODUCT_BUNDLE_IDENTIFIER = local.hyperhelper.tests; PRODUCT_NAME = "$(TARGET_NAME)"; BUNDLE_LOADER = "$(TEST_HOST)"; TEST_HOST = "$(BUILT_PRODUCTS_DIR)/HyperHelper.app/Contents/MacOS/HyperHelper"; }; name = Release; };
+	};
+	rootObject = 000000000000000000000001;
+}
