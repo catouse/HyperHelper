@@ -4,24 +4,39 @@ import ServiceManagement
 private extension KeyRule {
     var title: String {
         switch self {
-        case .caps:         return "Caps Lock 组合 → ⇧⌃⌥⌘"
-        case .tab:          return "Tab 组合 → ⌃⌥⌘"
-        case .rightControl: return "右 Control 组合 → ⌃⇧⌘"
-        case .leftCommand:  return "短按左 Command"
-        case .rightCommand: return "短按右 Command"
-        case .comma:        return "Caps + 逗号 → F13"
+        case .caps:         return "Caps Lock"
+        case .tab:          return "Tab"
+        case .rightControl: return "右 Control"
+        case .leftCommand:  return "短按左 ⌘"
+        case .rightCommand: return "短按右 ⌘"
+        case .comma:        return "Caps + 逗号发送 F13"
         case .period:       return "屏蔽 Caps + 句号"
+        }
+    }
+
+    var accessibilityTitle: String {
+        switch self {
+        case .caps:         return "Caps Lock 组合为 Shift、Control、Option、Command"
+        case .tab:          return "Tab 组合为 Control、Option、Command"
+        case .rightControl: return "右 Control 组合为 Control、Shift、Command"
+        case .leftCommand:  return "短按左 Command 切换输入法"
+        case .rightCommand: return "短按右 Command 切换输入法"
+        case .comma, .period: return title
         }
     }
 
     var help: String? {
         switch self {
-        case .caps: return "单独按住满半秒切换大写锁定；不到一秒松开还会发送 Control + 空格。"
+        case .caps: return "单独按满半秒切换大写锁定；如果在一秒内松开，还会发送 ⌃空格。"
         case .tab: return "单独使用时保留 Tab 和长按重复。"
         case .rightControl: return "单独使用时保留右 Control。"
         default: return nil
         }
     }
+}
+
+private final class SettingsDocumentView: NSView {
+    override var isFlipped: Bool { true }
 }
 
 final class SettingsWindow: NSWindowController, NSWindowDelegate {
@@ -34,13 +49,23 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
     var onTryKeysChange: ((Bool) -> Void)?
     var onInputSourceChange: ((KeyRule, String) -> Void)?
 
+    private let scrollView = NSScrollView()
+    private let settingsDocument = SettingsDocumentView()
     private let body = NSStackView()
+    private let capsOptions = NSStackView()
+    private let capsDisclosure = NSButton(title: KeyRule.caps.title, target: nil, action: nil)
+    private let sourceHint = NSTextField(wrappingLabelWithString: "")
+    private var missingSources = Set<KeyRule>()
+    private var hasSourceOptions = false
+    private let menuBarHint = NSTextField(wrappingLabelWithString: "再次打开 HyperHelper 即可返回设置。")
+    private let restoreHint = NSTextField(wrappingLabelWithString: "")
     private var switches: [KeyRule: NSSwitch] = [:]
     private var sourceMenus: [KeyRule: NSPopUpButton] = [:]
     private let loginSwitch = NSSwitch()
     private let menuBarSwitch = NSSwitch()
     private let backgroundActions = NSStackView()
     private let pauseButton = NSButton(title: "暂停全部规则", target: nil, action: nil)
+    private let statusRow = NSStackView()
     private let statusLabel = NSTextField(wrappingLabelWithString: "")
     private let accessButton = NSButton(title: "前往辅助功能设置…", target: nil, action: nil)
     private let retryButton = NSButton(title: "重试恢复 Caps Lock", target: nil, action: nil)
@@ -51,95 +76,123 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
     private var justGrantedAccess = false
     private let loginErrorLabel = NSTextField(wrappingLabelWithString: "")
     private let loginApprovalButton = NSButton(title: "在系统设置中允许登录时启动…", target: nil, action: nil)
-    private let width: CGFloat = 420
 
     init() {
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 380),
+        let size = NSSize(width: 496, height: 490)
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size),
                               styleMask: [.titled, .closable, .miniaturizable],
                               backing: .buffered, defer: false)
         super.init(window: window)
         window.title = "HyperHelper 设置"
         window.isReleasedWhenClosed = false
         window.delegate = self
+        window.autorecalculatesKeyViewLoop = true
 
-        let content = NSView()
-        window.contentView = content
+        scrollView.frame.size = size
+        scrollView.hasVerticalScroller = true
+        scrollView.autohidesScrollers = true
+        scrollView.drawsBackground = false
+        window.contentView = scrollView
+        settingsDocument.translatesAutoresizingMaskIntoConstraints = false
+        scrollView.documentView = settingsDocument
         body.orientation = .vertical
         body.alignment = .leading
-        body.spacing = 8
+        body.spacing = 5
         body.translatesAutoresizingMaskIntoConstraints = false
-        content.addSubview(body)
+        settingsDocument.addSubview(body)
+        let clip = scrollView.contentView
         NSLayoutConstraint.activate([
-            body.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 24),
-            body.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -24),
-            body.topAnchor.constraint(equalTo: content.topAnchor, constant: 18)
+            settingsDocument.leadingAnchor.constraint(equalTo: clip.leadingAnchor),
+            settingsDocument.topAnchor.constraint(equalTo: clip.topAnchor),
+            settingsDocument.widthAnchor.constraint(equalTo: clip.widthAnchor),
+            body.bottomAnchor.constraint(equalTo: settingsDocument.bottomAnchor, constant: -20),
+            body.leadingAnchor.constraint(equalTo: settingsDocument.leadingAnchor, constant: 26),
+            body.trailingAnchor.constraint(equalTo: settingsDocument.trailingAnchor, constant: -26),
+            body.topAnchor.constraint(equalTo: settingsDocument.topAnchor, constant: 18)
         ])
 
-        statusLabel.textColor = .secondaryLabelColor
-        addRow(statusLabel)
         accessButton.target = self
         accessButton.action = #selector(requestAccess)
-        body.addArrangedSubview(accessButton)
-        retryButton.target = self
-        retryButton.action = #selector(retryRestore)
-        body.addArrangedSubview(retryButton)
+        statusRow.addArrangedSubview(statusLabel)
+        statusRow.addArrangedSubview(accessButton)
+        statusRow.alignment = .centerY
+        statusRow.spacing = 12
+        statusLabel.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        addRow(statusRow)
+        body.setCustomSpacing(14, after: statusRow)
+
+        addSection("切换输入法", hint: "单独按一下 Command，切到所选输入法。")
+        for rule in [KeyRule.leftCommand, .rightCommand] {
+            let row = ruleRow(rule)
+            let popup = NSPopUpButton(frame: .zero, pullsDown: false)
+            popup.target = self
+            popup.action = #selector(selectInputSource(_:))
+            popup.setAccessibilityLabel(rule == .leftCommand ? "左 Command 输入源" : "右 Command 输入源")
+            popup.menu?.autoenablesItems = false
+            popup.widthAnchor.constraint(equalToConstant: 216).isActive = true
+            popup.lineBreakMode = .byTruncatingTail
+            sourceMenus[rule] = popup
+            row.insertArrangedSubview(popup, at: 2)
+            addRow(row)
+        }
+        addHint(sourceHint)
+
+        addSection("使用组合快捷键", hint: "按住左边的键，在半秒内按下另一个键。", separated: true)
+        capsDisclosure.isBordered = false
+        capsDisclosure.imagePosition = .imageLeading
+        capsDisclosure.target = self
+        capsDisclosure.action = #selector(toggleCapsOptions)
+        capsDisclosure.setAccessibilityRole(.disclosureTriangle)
+        capsDisclosure.setAccessibilityLabel("Caps Lock 选项")
         testButton.target = self
         testButton.action = #selector(toggleKeyTest)
         testButton.setAccessibilityLabel("试按 Caps 组合键")
-        testHint.isHidden = true
-        for rule in [KeyRule.caps, .comma, .period, .tab, .rightControl, .leftCommand, .rightCommand] {
-            let control = NSSwitch()
-            switches[rule] = control
-            control.target = self
-            control.action = #selector(toggleRule(_:))
-            let row = switchRow(title: rule.title, control: control)
-            if rule == .caps {
-                row.insertArrangedSubview(testButton, at: 2)
-            } else if rule == .comma || rule == .period {
-                row.edgeInsets.left = 16
-            } else if rule == .leftCommand || rule == .rightCommand {
-                let popup = NSPopUpButton(frame: .zero, pullsDown: false)
-                popup.target = self
-                popup.action = #selector(selectInputSource(_:))
-                popup.setAccessibilityLabel(rule == .leftCommand ? "左 Command 输入源" : "右 Command 输入源")
-                popup.menu?.autoenablesItems = false
-                popup.widthAnchor.constraint(lessThanOrEqualToConstant: 164).isActive = true
-                popup.lineBreakMode = .byTruncatingTail
-                sourceMenus[rule] = popup
-                row.insertArrangedSubview(popup, at: 2)
-            }
-            row.toolTip = rule.help
-            control.setAccessibilityHelp(rule.help)
-            addRow(row)
-            if rule == .caps { addRow(testHint) }
-            if rule == .rightCommand { body.setCustomSpacing(14, after: row) }
-        }
+        let capsRow = ruleRow(.caps, output: "⇧⌃⌥⌘")
+        capsRow.insertArrangedSubview(testButton, at: 2)
+        addRow(capsRow)
+        addHint(testHint)
+        addHint(restoreHint)
+        retryButton.target = self
+        retryButton.action = #selector(retryRestore)
+        body.addArrangedSubview(retryButton)
 
-        let separator = NSBox()
-        separator.boxType = .separator
-        addRow(separator)
-        body.setCustomSpacing(14, after: separator)
+        capsOptions.orientation = .vertical
+        capsOptions.alignment = .leading
+        capsOptions.spacing = 4
+        capsOptions.edgeInsets = NSEdgeInsets(top: 2, left: 18, bottom: 4, right: 0)
+        for rule in [KeyRule.comma, .period] {
+            let row = ruleRow(rule)
+            capsOptions.addArrangedSubview(row)
+            row.trailingAnchor.constraint(equalTo: capsOptions.trailingAnchor).isActive = true
+        }
+        let capsHint = NSTextField(wrappingLabelWithString: KeyRule.caps.help ?? "")
+        styleHint(capsHint)
+        capsOptions.addArrangedSubview(capsHint)
+        capsHint.trailingAnchor.constraint(equalTo: capsOptions.trailingAnchor).isActive = true
+        addRow(capsOptions)
+        setCapsOptionsExpanded(false)
+        addRow(ruleRow(.tab, output: "⌃⌥⌘"))
+        addRow(ruleRow(.rightControl, output: "⌃⇧⌘"))
+
+        addSection("通用", separated: true)
         menuBarSwitch.target = self
         menuBarSwitch.action = #selector(toggleMenuBarIcon)
-        let menuBarRow = switchRow(title: "显示菜单栏图标", control: menuBarSwitch)
-        menuBarRow.toolTip = "隐藏后，再次打开 HyperHelper 即可进入设置。"
-        menuBarSwitch.setAccessibilityHelp(menuBarRow.toolTip)
-        addRow(menuBarRow)
-        loginSwitch.target = self
-        loginSwitch.action = #selector(toggleLogin)
-        addRow(switchRow(title: "登录时自动启动", control: loginSwitch))
-        loginApprovalButton.target = self
-        loginApprovalButton.action = #selector(openLoginSettings)
-        body.addArrangedSubview(loginApprovalButton)
-        loginErrorLabel.textColor = .secondaryLabelColor
-        addRow(loginErrorLabel)
-
+        menuBarSwitch.setAccessibilityHelp("隐藏后，再次打开 HyperHelper 即可进入设置。")
+        addRow(switchRow(title: "显示菜单栏图标", control: menuBarSwitch))
+        addHint(menuBarHint)
         pauseButton.target = self
         pauseButton.action = #selector(togglePause)
         backgroundActions.addArrangedSubview(pauseButton)
         backgroundActions.addArrangedSubview(NSButton(title: "退出 HyperHelper", target: NSApp,
                                                      action: #selector(NSApplication.terminate(_:))))
         body.addArrangedSubview(backgroundActions)
+        loginSwitch.target = self
+        loginSwitch.action = #selector(toggleLogin)
+        addRow(switchRow(title: "登录时自动启动", control: loginSwitch))
+        loginApprovalButton.target = self
+        loginApprovalButton.action = #selector(openLoginSettings)
+        body.addArrangedSubview(loginApprovalButton)
+        addHint(loginErrorLabel)
         window.center()
     }
 
@@ -151,19 +204,107 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
         view.widthAnchor.constraint(equalTo: body.widthAnchor).isActive = true
     }
 
-    private func switchRow(title: String, control: NSSwitch) -> NSStackView {
-        let label = NSTextField(labelWithString: title)
-        label.lineBreakMode = .byTruncatingTail
+    private func addSection(_ title: String, hint: String? = nil, separated: Bool = false) {
+        if separated {
+            let divider = NSBox()
+            divider.boxType = .separator
+            addRow(divider)
+            body.setCustomSpacing(14, after: divider)
+        }
+        let heading = NSTextField(labelWithString: title)
+        heading.font = .systemFont(ofSize: 15, weight: .semibold)
+        heading.setAccessibilityRole(NSAccessibility.Role(rawValue: "AXHeading"))
+        addRow(heading)
+        if let hint {
+            let label = NSTextField(wrappingLabelWithString: hint)
+            styleHint(label)
+            addRow(label)
+        }
+    }
+
+    private func styleHint(_ label: NSTextField) {
+        label.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        label.textColor = .secondaryLabelColor
+    }
+
+    private func addHint(_ label: NSTextField) {
+        styleHint(label)
+        label.isHidden = true
+        addRow(label)
+    }
+
+    private func shortcutMapping(_ rule: KeyRule, output: String) -> NSStackView {
+        let keycap = NSBox()
+        keycap.boxType = .custom
+        keycap.titlePosition = .noTitle
+        keycap.cornerRadius = 5
+        keycap.borderColor = .separatorColor
+        keycap.fillColor = .controlBackgroundColor
+        keycap.contentViewMargins = .zero
+        keycap.widthAnchor.constraint(equalToConstant: 90).isActive = true
+        keycap.heightAnchor.constraint(equalToConstant: 24).isActive = true
+
+        let face: NSControl = rule == .caps ? capsDisclosure : NSTextField(labelWithString: rule.title)
+        face.font = .systemFont(ofSize: NSFont.smallSystemFontSize, weight: .medium)
+        keycap.contentView?.addSubview(face)
+        face.translatesAutoresizingMaskIntoConstraints = false
+        face.centerXAnchor.constraint(equalTo: keycap.centerXAnchor).isActive = true
+        face.centerYAnchor.constraint(equalTo: keycap.centerYAnchor).isActive = true
+        if rule == .caps {
+            face.widthAnchor.constraint(equalTo: keycap.widthAnchor).isActive = true
+            face.heightAnchor.constraint(equalTo: keycap.heightAnchor).isActive = true
+        }
+
+        let arrow = NSTextField(labelWithString: "→")
+        arrow.textColor = .secondaryLabelColor
+        arrow.setAccessibilityElement(false)
+        let symbols = NSTextField(labelWithString: output)
+        let mapping = NSStackView(views: [keycap, arrow, symbols])
+        mapping.alignment = .centerY
+        mapping.spacing = 8
+        return mapping
+    }
+
+    private func ruleRow(_ rule: KeyRule, output: String? = nil) -> NSStackView {
+        let control = NSSwitch()
+        control.identifier = NSUserInterfaceItemIdentifier(rule.rawValue)
+        control.target = self
+        control.action = #selector(toggleRule(_:))
+        control.setAccessibilityHelp(rule.help)
+        switches[rule] = control
+        let leading = output.map { shortcutMapping(rule, output: $0) }
+        let row = switchRow(title: rule.title, control: control, leading: leading)
+        control.setAccessibilityLabel(rule.accessibilityTitle)
+        row.toolTip = rule.help
+        return row
+    }
+
+    private func switchRow(title: String, control: NSSwitch, leading: NSView? = nil) -> NSStackView {
+        let label = leading ?? NSTextField(labelWithString: title)
         control.setAccessibilityLabel(title)
         let row = NSStackView(views: [label, NSView(), control])
-        row.orientation = .horizontal
-        row.distribution = .fill
         row.alignment = .centerY
+        row.spacing = 10
         row.heightAnchor.constraint(greaterThanOrEqualToConstant: 27).isActive = true
         return row
     }
 
+    private func setCapsOptionsExpanded(_ expanded: Bool) {
+        capsOptions.isHidden = !expanded
+        let symbol = expanded ? "chevron.down" : "chevron.right"
+        capsDisclosure.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 9, weight: .semibold))
+        capsDisclosure.setAccessibilityExpanded(expanded)
+    }
+
+    @objc private func toggleCapsOptions() {
+        setCapsOptionsExpanded(capsOptions.isHidden)
+        resizeToFit()
+    }
+
     func renderInputSources(_ options: [InputSourceOption], leftID: String?, rightID: String?) {
+        hasSourceOptions = !options.isEmpty
+        missingSources.removeAll()
         for (rule, popup) in sourceMenus {
             let target = rule == .leftCommand ? leftID : rightID
             popup.removeAllItems()
@@ -171,11 +312,13 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
                 // NSPopUpButton drops duplicate titles when adding by title.
                 let item = NSMenuItem(title: option.name, action: nil, keyEquivalent: "")
                 item.representedObject = option.id
+                item.toolTip = option.name
                 popup.menu?.addItem(item)
             }
             if let target, let item = popup.itemArray.first(where: { $0.representedObject as? String == target }) {
                 popup.select(item)
             } else {
+                if target != nil { missingSources.insert(rule) }
                 let placeholder = target == nil ? "选择输入源…" : "已选输入源不可用"
                 let item = NSMenuItem(title: placeholder, action: nil, keyEquivalent: "")
                 item.toolTip = target
@@ -183,8 +326,26 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
                 popup.menu?.insertItem(item, at: 0)
                 popup.select(item)
             }
-            popup.isEnabled = switches[rule]?.state == .on && !options.isEmpty
+            popup.toolTip = popup.titleOfSelectedItem
         }
+        updateSourceControls()
+        resizeToFit()
+    }
+
+    private func updateSourceControls() {
+        var hint: String?
+        for (rule, popup) in sourceMenus {
+            let enabled = switches[rule]?.state == .on
+            popup.isEnabled = enabled && hasSourceOptions
+            guard enabled else { continue }
+            if !hasSourceOptions {
+                hint = "请在系统设置的「键盘」中启用输入源。"
+            } else if missingSources.contains(rule) {
+                hint = "请重新选择输入源，或在系统设置的「键盘」中启用原输入源。"
+            }
+        }
+        sourceHint.stringValue = hint ?? ""
+        sourceHint.isHidden = hint == nil
     }
 
     func render(rules: Set<KeyRule>, paused: Bool, issue: String?, needsAccess: Bool,
@@ -193,10 +354,8 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
         for (rule, control) in switches {
             control.state = rules.contains(rule) ? .on : .off
             if rule == .comma || rule == .period { control.isEnabled = rules.contains(.caps) }
-            if let popup = sourceMenus[rule] {
-                popup.isEnabled = rules.contains(rule) && popup.itemArray.contains { $0.isEnabled }
-            }
         }
+        updateSourceControls()
         let hasActiveRules = !rules.effectiveRules.isEmpty
         if needsAccess || paused || !hasActiveRules { justGrantedAccess = false }
         if (neededAccess || accessJustGranted) && !needsAccess && !paused && hasActiveRules && issue == nil {
@@ -204,21 +363,23 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
         }
         neededAccess = needsAccess
         let note: String?
-        if canRetry, let issue {
-            note = issue
-        } else if needsAccess {
-            note = "HyperHelper 需要辅助功能权限来转换本机组合键。在系统设置中允许 HyperHelper，然后返回此窗口。"
-        } else if let issue { note = issue }
+        if needsAccess {
+            note = "在辅助功能中允许 HyperHelper，然后返回此窗口。"
+        } else if canRetry { note = nil }
+        else if let issue { note = issue }
         else if paused { note = "全部规则已暂停。" }
         else { note = justGrantedAccess ? "辅助功能权限已生效。" : nil }
         statusLabel.stringValue = note ?? ""
-        statusLabel.isHidden = note == nil
+        statusRow.isHidden = note == nil
+        restoreHint.stringValue = issue ?? ""
+        restoreHint.isHidden = !canRetry || issue == nil
         accessButton.isHidden = !needsAccess
         retryButton.isHidden = !canRetry
         testButton.isHidden = !canTryKeys || needsAccess || paused || !rules.contains(.caps)
         if testButton.isHidden { resetKeyTest() }
         menuBarSwitch.state = showMenuBarIcon ? .on : .off
         backgroundActions.isHidden = showMenuBarIcon
+        menuBarHint.isHidden = showMenuBarIcon
         pauseButton.title = paused ? "恢复全部规则" : "暂停全部规则"
         loginSwitch.state = (login == .enabled || login == .requiresApproval) ? .on : .off
         loginApprovalButton.isHidden = login != .requiresApproval
@@ -230,14 +391,23 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
 
     private func resizeToFit() {
         guard let window else { return }
-        window.contentView?.layoutSubtreeIfNeeded()
-        let size = NSSize(width: width, height: ceil(body.fittingSize.height) + 38)
-        let height = window.frameRect(forContentRect: NSRect(origin: .zero, size: size)).height
+        scrollView.layoutSubtreeIfNeeded()
+        let contentHeight = ceil(settingsDocument.frame.height)
+
+        let visibleFrame = (window.screen ?? NSScreen.main)?.visibleFrame
         var frame = window.frame
+        let naturalHeight = window.frameRect(forContentRect: NSRect(x: 0, y: 0, width: frame.width,
+                                                                     height: contentHeight)).height
+        let height = min(naturalHeight, visibleFrame?.height ?? naturalHeight)
         frame.origin.y = frame.maxY - height
         frame.size.height = height
+        if let visibleFrame {
+            frame.origin.y = max(visibleFrame.minY, min(frame.minY, visibleFrame.maxY - height))
+        }
         if frame != window.frame { window.setFrame(frame, display: true) }
     }
+
+    func windowDidChangeScreen(_ notification: Notification) { resizeToFit() }
 
     @objc private func toggleRule(_ sender: NSSwitch) {
         guard let rule = switches.first(where: { $0.value === sender })?.key else { return }
