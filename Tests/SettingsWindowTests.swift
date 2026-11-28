@@ -221,6 +221,7 @@ final class SettingsWindowTests: XCTestCase {
             let normalHeight = document.bounds.height
             settings.render(rules: Set(KeyRule.allCases), paused: false, issue: nil, needsAccess: false,
                             login: .requiresApproval, loginError: error, showMenuBarIcon: false, canTryKeys: true)
+            window.setContentSize(NSSize(width: content.bounds.width, height: 400))
             content.layoutSubtreeIfNeeded()
             XCTAssertGreaterThan(document.bounds.height, scroll.contentSize.height)
             let popups = descendants(of: document).compactMap { $0 as? NSPopUpButton }

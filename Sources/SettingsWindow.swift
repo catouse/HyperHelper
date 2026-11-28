@@ -140,6 +140,7 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
         addSection("使用组合快捷键", hint: "按住左边的键，在半秒内按下另一个键。", separated: true)
         capsDisclosure.isBordered = false
         capsDisclosure.imagePosition = .imageLeading
+        capsDisclosure.imageHugsTitle = true
         capsDisclosure.target = self
         capsDisclosure.action = #selector(toggleCapsOptions)
         capsDisclosure.setAccessibilityRole(.disclosureTriangle)
