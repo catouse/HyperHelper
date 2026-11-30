@@ -256,6 +256,36 @@ final class SettingsWindowTests: XCTestCase {
     }
 
     @MainActor
+    func testRepairActionAppearsBesideMappingErrorAndClearsAfterRepair() throws {
+        let settings = SettingsWindow()
+        let content = try XCTUnwrap(settings.window?.contentView)
+        let error = "无法更新“MX MCHNCL M”的 Caps 映射"
+        func render(_ issue: String?, recovery: CapsRecoveryAction? = nil) {
+            settings.render(rules: [.caps], paused: false, issue: issue, needsAccess: false,
+                            login: .notRegistered, loginError: nil, showMenuBarIcon: true, recovery: recovery)
+        }
+
+        render(error, recovery: .repair)
+        content.layoutSubtreeIfNeeded()
+        let repair = try button("修复 Caps 映射", in: content)
+        XCTAssertFalse(repair.isHiddenOrHasHiddenAncestor)
+        XCTAssertTrue(visibleText(error, in: try XCTUnwrap(repair.superview)))
+        XCTAssertGreaterThanOrEqual(repair.bounds.width + 1, repair.intrinsicContentSize.width)
+        XCTAssertFalse(visibleButton("重试恢复 Caps Lock", in: content))
+        var clicks = 0
+        settings.onRetry = { clicks += 1 }
+        XCTAssertTrue(repair.sendAction(repair.action, to: repair.target))
+        XCTAssertEqual(clicks, 1)
+        render(nil)
+        XCTAssertFalse(visibleText(error, in: content))
+        XCTAssertFalse(visibleButton("修复 Caps 映射", in: content))
+
+        render("“MX MCHNCL M”已设置 Caps 映射")
+        XCTAssertTrue(visibleText("已设置 Caps 映射", in: content))
+        XCTAssertFalse(visibleButton("修复 Caps 映射", in: content))
+    }
+
+    @MainActor
     func testAccessTrialCancellationAndPauseRecovery() throws {
         let settings = SettingsWindow()
         let window = try XCTUnwrap(settings.window)
@@ -284,10 +314,11 @@ final class SettingsWindowTests: XCTestCase {
         XCTAssertTrue(trial.sendAction(trial.action, to: trial.target))
         let error = "无法恢复「外接键盘」的 Caps 映射"
         settings.render(rules: [.caps], paused: true, issue: error, needsAccess: false,
-                        login: .notRegistered, loginError: nil, showMenuBarIcon: true, canRetry: true)
+                        login: .notRegistered, loginError: nil, showMenuBarIcon: true, recovery: .restore)
         XCTAssertTrue(visibleText(error, in: content))
         XCTAssertFalse(visibleText("全部规则已暂停", in: content))
         XCTAssertFalse(visibleButton("试键", in: content))
+        XCTAssertFalse(visibleButton("修复 Caps 映射", in: content))
         XCTAssertEqual(trials.last, false)
         let retry = try button("重试恢复 Caps Lock", in: content)
         XCTAssertFalse(retry.isHiddenOrHasHiddenAncestor)

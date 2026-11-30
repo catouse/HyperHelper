@@ -51,11 +51,17 @@ enum CapsProxy {
     }
 }
 
+enum CapsRecoveryAction: String {
+    case repair = "修复 Caps 映射"
+    case restore = "重试恢复 Caps Lock"
+}
+
 /// Main-run-loop only. The tap must be installed before enabling Caps translation.
 final class CapsMapping {
     private(set) var proxyKeyCode: UInt16?
     private(set) var issue: String?
-    var restorationIssue: String? { active ? nil : issue }
+    private(set) var recoveryAction: CapsRecoveryAction?
+    var restorationIssue: String? { recoveryAction == .restore ? issue : nil }
     var onChange: (() -> Void)?
     var onDeviceRemoval: (() -> Void)?
 
@@ -96,12 +102,13 @@ final class CapsMapping {
         }
     }
 
-    func start() {
-        guard !active else { refresh(); return }
-        active = true
-        client = IOHIDEventSystemClientCreateSimpleClient(kCFAllocatorDefault)
-        beginNotifications()
-        refresh()
+    func start(reconnect: Bool = false) {
+        if !active {
+            active = true
+            beginNotifications()
+        }
+        refresh(reconnect: reconnect)
+        if reconnect && recoveryAction == .repair { scheduleRefresh(attempt: 0) }
     }
 
     func stop() {
@@ -123,9 +130,8 @@ final class CapsMapping {
             setStatus(key: nil, issue: nil)
             return
         }
-        if client == nil { client = IOHIDEventSystemClientCreateSimpleClient(kCFAllocatorDefault) }
         guard let devices = keyboards() else {
-            setStatus(key: nil, issue: "无法读取键盘列表以恢复 Caps Lock")
+            setStatus(key: nil, issue: "无法读取键盘列表以恢复 Caps Lock", recovery: .restore)
             return
         }
         var problems: [String] = []
@@ -141,7 +147,8 @@ final class CapsMapping {
             }
             remember(nil, for: id)
         }
-        setStatus(key: nil, issue: problems.isEmpty ? nil : problems.joined(separator: "；"))
+        setStatus(key: nil, issue: problems.isEmpty ? nil : problems.joined(separator: "；"),
+                  recovery: problems.isEmpty ? nil : .restore)
     }
 
     private static func wasRemoved(_ id: String) -> Bool {
@@ -174,7 +181,9 @@ final class CapsMapping {
         }
     }
 
-    private func keyboards() -> [Keyboard]? {
+    private func keyboards(reconnect: Bool = false) -> [Keyboard]? {
+        // A simple HID client can keep the old services after a Bluetooth reconnect.
+        if reconnect || client == nil { client = IOHIDEventSystemClientCreateSimpleClient(kCFAllocatorDefault) }
         guard let client, let services = IOHIDEventSystemClientCopyServices(client) as? [IOHIDServiceClient]
         else { return nil }
         return services.compactMap { service in
@@ -197,9 +206,10 @@ final class CapsMapping {
         })
     }
 
-    private func refresh() {
-        let devices = keyboards() ?? []
+    private func refresh(reconnect: Bool) {
+        let devices = keyboards(reconnect: reconnect) ?? []
         var problems: [String] = []
+        var recovery: CapsRecoveryAction?
         let remaining = devices.flatMap { keyboard -> CapsProxy.Pairs in
             CapsProxy.removingOwned(owned[keyboard.id]?.uint64Value, from: keyboard.mappings() ?? [])
         }
@@ -217,6 +227,7 @@ final class CapsMapping {
         for keyboard in devices {
             guard let current = keyboard.mappings() else {
                 problems.append("无法读取“\(keyboard.name)”的按键映射")
+                recovery = .repair
                 continue
             }
             let previous = owned[keyboard.id]?.uint64Value
@@ -237,6 +248,7 @@ final class CapsMapping {
                         remember(nil, for: keyboard.id)
                     }
                     problems.append("无法更新“\(keyboard.name)”的 Caps 映射")
+                    recovery = .repair
                     continue
                 }
             }
@@ -244,16 +256,21 @@ final class CapsMapping {
             installed = installed || next != nil
         }
 
-        if devices.isEmpty { problems.append("未找到可映射的实体键盘，请确认 Karabiner 已停用") }
+        if devices.isEmpty {
+            problems.append("未找到可映射的实体键盘，请确认 Karabiner 已停用")
+            recovery = .repair
+        }
         if proxy == nil { problems.append("没有可用的 F18–F20 代理键") }
         if let notificationIssue { problems.append(notificationIssue) }
-        setStatus(key: installed ? proxy?.key : nil, issue: problems.isEmpty ? nil : problems.joined(separator: "；"))
+        setStatus(key: installed ? proxy?.key : nil, issue: problems.isEmpty ? nil : problems.joined(separator: "；"),
+                  recovery: recovery)
     }
 
-    private func setStatus(key: UInt16?, issue newIssue: String?) {
-        guard proxyKeyCode != key || issue != newIssue else { return }
+    private func setStatus(key: UInt16?, issue newIssue: String?, recovery: CapsRecoveryAction? = nil) {
+        guard proxyKeyCode != key || issue != newIssue || recoveryAction != recovery else { return }
         proxyKeyCode = key
         issue = newIssue
+        recoveryAction = recovery
         onChange?()
     }
 
@@ -319,8 +336,10 @@ final class CapsMapping {
         let delays = [150, 500, 1500]
         let item = DispatchWorkItem { [weak self] in
             guard let self, self.active else { return }
-            self.refresh()
-            if !self.awaitingIDs.isEmpty && attempt + 1 < delays.count { self.scheduleRefresh(attempt: attempt + 1) }
+            self.refresh(reconnect: true)
+            if attempt + 1 < delays.count && (!self.awaitingIDs.isEmpty || self.recoveryAction == .repair) {
+                self.scheduleRefresh(attempt: attempt + 1)
+            }
         }
         pendingRefresh = item
         DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(delays[attempt]), execute: item)

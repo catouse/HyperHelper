@@ -34,6 +34,8 @@ HyperHelper 是一个 macOS 原生菜单栏应用。你可以单独按左、右 
 
 ### Caps Lock 映射
 
+如果蓝牙键盘重连后提示无法更新 Caps 映射，点击提示旁或菜单栏里的 **修复 Caps 映射**。应用会重新识别键盘并校验映射，成功后提示会消失。
+
 Caps 在运行期间占用一个可用的 F20、F19 或 F18。应用会避开已有 HID 映射、系统快捷键和键盘声明的实体功能键。若其他工具也生成这些功能键，请避免复用代理键。暂停、关闭 Caps 规则或退出时，应用会撤回自己的映射。如果暂停时恢复失败，可在菜单或设置中点击 **重试恢复 Caps Lock**。适用范围为已登录的普通输入会话和由 Caps 形成的诊断组合。
 
 ## 构建和测试
@@ -51,7 +53,7 @@ xcodebuild -project HyperHelper.xcodeproj -scheme HyperHelper -destination 'plat
 
 ## 本机构建记录
 
-- 在 macOS 27.0.1 上通过 36 项 XCTest。Release 为 Apple Silicon 和 Intel 通用应用，已通过本机签名校验。
+- 在 macOS 27.0.1 上通过 37 项 XCTest。Release 为 Apple Silicon 和 Intel 通用应用，已通过本机签名校验。
 - 在实际设置窗口验证了规则开关，以及登录项的注册和注销。通过 IOKit 识别了内置键盘和蓝牙 MX Mechanical Mini。
 - 授权生效后，WindowServer 确认有一个启用的 HyperHelper 会话事件过滤器。内置和 MX 两块键盘均读回 Caps → F20；关闭 Caps 规则后，两块键盘的映射均为空，重新开启后均恢复。
 - Release 设置窗口打开、等待首次授权时，每秒采样一次，共五次。CPU 均显示 0.0%，macOS 报告的内存占用（physical footprint）为 29.8 MiB。

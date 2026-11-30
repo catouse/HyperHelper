@@ -38,7 +38,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let statusLine = NSMenuItem()
     private let statusSeparator = NSMenuItem.separator()
     private let pauseItem = NSMenuItem()
-    private let retryItem = NSMenuItem(title: "重试恢复 Caps Lock", action: #selector(retryRestoration), keyEquivalent: "")
+    private let retryItem = NSMenuItem(title: "", action: #selector(retryCapsMapping), keyEquivalent: "")
     private var settings: SettingsWindow?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -119,8 +119,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         render()
     }
 
-    @objc private func retryRestoration() {
-        service.refresh()
+    @objc private func retryCapsMapping() {
+        service.refresh(reconnectCaps: service.capsRecoveryAction == .repair)
     }
 
     private func renderInputSources() {
@@ -133,7 +133,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if settings == nil {
             let window = SettingsWindow()
             window.onTryKeysChange = { [weak self] in self?.service.setTestingChord($0) }
-            window.onRetry = { [weak self] in self?.retryRestoration() }
+            window.onRetry = { [weak self] in self?.retryCapsMapping() }
             window.onInputSourceChange = { [weak self] rule, id in
                 self?.service.bindInputSource(id, to: rule)
             }
@@ -203,7 +203,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         pauseItem.title = paused ? "恢复全部规则" : "暂停全部规则"
         statusLine.title = state
-        retryItem.isHidden = service.restorationIssue == nil
+        let recovery = service.capsRecoveryAction
+        retryItem.title = recovery?.rawValue ?? ""
+        retryItem.isHidden = recovery == nil
         statusLine.isHidden = problem == nil && (paused || !rules.isEmpty)
         statusSeparator.isHidden = statusLine.isHidden
         let defaults = UserDefaults.standard
@@ -212,7 +214,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         settings?.render(rules: preferences.rules, paused: paused, issue: problem,
                          needsAccess: needsAccess, login: SMAppService.mainApp.status, loginError: loginError,
                          showMenuBarIcon: preferences.showMenuBarIcon, canTryKeys: service.canTestChord,
-                         canRetry: !retryItem.isHidden, accessJustGranted: accessJustGranted)
+                         recovery: recovery, accessJustGranted: accessJustGranted)
         if accessJustGranted { defaults.removeObject(forKey: "awaitingAccessSetup") }
     }
 }

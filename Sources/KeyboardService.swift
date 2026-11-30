@@ -84,6 +84,7 @@ final class KeyboardService {
     private var observers: [(NotificationCenter, NSObjectProtocol)] = []
 
     var restorationIssue: String? { caps.restorationIssue }
+    var capsRecoveryAction: CapsRecoveryAction? { caps.recoveryAction }
     var canTestChord: Bool { tap != nil && caps.proxyKeyCode != nil && !observingSecureInput }
 
     init() {
@@ -146,7 +147,7 @@ final class KeyboardService {
         }
     }
 
-    func refresh() {
+    func refresh(reconnectCaps: Bool = false) {
         guard !paused, !rules.isEmpty, !suspended else {
             stopCapture()
             onStatusChange?(caps.restorationIssue)
@@ -167,7 +168,7 @@ final class KeyboardService {
         }
         engine.repeatDelay = NSEvent.keyRepeatDelay
         engine.repeatInterval = NSEvent.keyRepeatInterval
-        if rules.contains(.caps) { caps.start() } else { caps.stop() }
+        if rules.contains(.caps) { caps.start(reconnect: reconnectCaps) } else { caps.stop() }
         checkSecureInput()
         reportStatus()
     }

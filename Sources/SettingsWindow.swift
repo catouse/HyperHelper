@@ -68,7 +68,8 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
     private let statusRow = NSStackView()
     private let statusLabel = NSTextField(wrappingLabelWithString: "")
     private let accessButton = NSButton(title: "前往辅助功能设置…", target: nil, action: nil)
-    private let retryButton = NSButton(title: "重试恢复 Caps Lock", target: nil, action: nil)
+    private let repairButton = NSButton(title: CapsRecoveryAction.repair.rawValue, target: nil, action: nil)
+    private let retryButton = NSButton(title: CapsRecoveryAction.restore.rawValue, target: nil, action: nil)
     private let testButton = NSButton(title: "试键", target: nil, action: nil)
     private let testHint = NSTextField(wrappingLabelWithString: "")
     private var waitingForTest = false
@@ -115,6 +116,10 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
         accessButton.action = #selector(requestAccess)
         statusRow.addArrangedSubview(statusLabel)
         statusRow.addArrangedSubview(accessButton)
+        repairButton.target = self
+        repairButton.action = #selector(retryCapsMapping)
+        repairButton.setContentCompressionResistancePriority(.required, for: .horizontal)
+        statusRow.addArrangedSubview(repairButton)
         statusRow.alignment = .centerY
         statusRow.spacing = 12
         statusLabel.setContentHuggingPriority(.defaultLow, for: .horizontal)
@@ -154,7 +159,7 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
         addHint(testHint)
         addHint(restoreHint)
         retryButton.target = self
-        retryButton.action = #selector(retryRestore)
+        retryButton.action = #selector(retryCapsMapping)
         body.addArrangedSubview(retryButton)
 
         capsOptions.orientation = .vertical
@@ -351,7 +356,7 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
 
     func render(rules: Set<KeyRule>, paused: Bool, issue: String?, needsAccess: Bool,
                 login: SMAppService.Status, loginError: String?, showMenuBarIcon: Bool,
-                canTryKeys: Bool = false, canRetry: Bool = false, accessJustGranted: Bool = false) {
+                canTryKeys: Bool = false, recovery: CapsRecoveryAction? = nil, accessJustGranted: Bool = false) {
         for (rule, control) in switches {
             control.state = rules.contains(rule) ? .on : .off
             if rule == .comma || rule == .period { control.isEnabled = rules.contains(.caps) }
@@ -366,16 +371,17 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
         let note: String?
         if needsAccess {
             note = "在辅助功能中允许 HyperHelper，然后返回此窗口。"
-        } else if canRetry { note = nil }
+        } else if recovery == .restore { note = nil }
         else if let issue { note = issue }
         else if paused { note = "全部规则已暂停。" }
         else { note = justGrantedAccess ? "辅助功能权限已生效。" : nil }
         statusLabel.stringValue = note ?? ""
         statusRow.isHidden = note == nil
         restoreHint.stringValue = issue ?? ""
-        restoreHint.isHidden = !canRetry || issue == nil
+        restoreHint.isHidden = recovery != .restore || issue == nil
         accessButton.isHidden = !needsAccess
-        retryButton.isHidden = !canRetry
+        repairButton.isHidden = recovery != .repair || needsAccess
+        retryButton.isHidden = recovery != .restore
         testButton.isHidden = !canTryKeys || needsAccess || paused || !rules.contains(.caps)
         if testButton.isHidden { resetKeyTest() }
         menuBarSwitch.state = showMenuBarIcon ? .on : .off
@@ -471,6 +477,6 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
     @objc private func toggleMenuBarIcon() { onMenuBarIconChange?(menuBarSwitch.state == .on) }
     @objc private func togglePause() { onTogglePause?() }
     @objc private func requestAccess() { onAccess?() }
-    @objc private func retryRestore() { onRetry?() }
+    @objc private func retryCapsMapping() { onRetry?() }
     @objc private func openLoginSettings() { SMAppService.openSystemSettingsLoginItems() }
 }
