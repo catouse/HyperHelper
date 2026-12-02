@@ -67,6 +67,7 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
     private let pauseButton = NSButton(title: "暂停全部规则", target: nil, action: nil)
     private let statusRow = NSStackView()
     private let statusLabel = NSTextField(wrappingLabelWithString: "")
+    private let resumeButton = NSButton(title: "恢复全部规则", target: nil, action: nil)
     private let accessButton = NSButton(title: "前往辅助功能设置…", target: nil, action: nil)
     private let repairButton = NSButton(title: CapsRecoveryAction.repair.rawValue, target: nil, action: nil)
     private let retryButton = NSButton(title: CapsRecoveryAction.restore.rawValue, target: nil, action: nil)
@@ -116,6 +117,9 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
         accessButton.action = #selector(requestAccess)
         statusRow.addArrangedSubview(statusLabel)
         statusRow.addArrangedSubview(accessButton)
+        resumeButton.target = self
+        resumeButton.action = #selector(togglePause)
+        statusRow.addArrangedSubview(resumeButton)
         repairButton.target = self
         repairButton.action = #selector(retryCapsMapping)
         repairButton.setContentCompressionResistancePriority(.required, for: .horizontal)
@@ -374,12 +378,14 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
         } else if recovery == .restore { note = nil }
         else if let issue { note = issue }
         else if paused { note = "全部规则已暂停。" }
+        else if !hasActiveRules { note = "开启下方任一按键规则即可开始使用。" }
         else { note = justGrantedAccess ? "辅助功能权限已生效。" : nil }
         statusLabel.stringValue = note ?? ""
         statusRow.isHidden = note == nil
         restoreHint.stringValue = issue ?? ""
         restoreHint.isHidden = recovery != .restore || issue == nil
         accessButton.isHidden = !needsAccess
+        resumeButton.isHidden = !paused || recovery == .restore
         repairButton.isHidden = recovery != .repair || needsAccess
         retryButton.isHidden = recovery != .restore
         testButton.isHidden = !canTryKeys || needsAccess || paused || !rules.contains(.caps)
@@ -388,6 +394,7 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
         backgroundActions.isHidden = showMenuBarIcon
         menuBarHint.isHidden = showMenuBarIcon
         pauseButton.title = paused ? "恢复全部规则" : "暂停全部规则"
+        pauseButton.isHidden = !resumeButton.isHidden
         loginSwitch.state = (login == .enabled || login == .requiresApproval) ? .on : .off
         loginApprovalButton.isHidden = login != .requiresApproval
         loginErrorLabel.stringValue = loginError ?? ""
