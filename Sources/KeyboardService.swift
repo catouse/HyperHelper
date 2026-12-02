@@ -192,11 +192,18 @@ final class KeyboardService {
     }
 
     private func reportStatus() {
-        let sourceIssue = inputSourceFailure.map {
+        let capsIssue = caps.restorationIssue ?? (rules.contains(.caps) ? caps.issue : nil)
+        onStatusChange?(Self.captureIssue(capsIssue: capsIssue, secureInput: observingSecureInput,
+                                          inputSourceFailure: inputSourceFailure))
+    }
+
+    static func captureIssue(capsIssue: String?, secureInput: Bool, inputSourceFailure: KeyRule?) -> String? {
+        if let capsIssue { return capsIssue }
+        if secureInput { return "安全输入期间，按键规则暂时停用。退出安全输入后会自动恢复。" }
+        return inputSourceFailure.map {
             let side = $0 == .leftCommand ? "左" : "右"
             return "无法切换输入源，请在设置中确认\(side) Command 的目标。"
         }
-        onStatusChange?(caps.restorationIssue ?? (rules.contains(.caps) ? caps.issue : nil) ?? sourceIssue)
     }
 
     private func stopCapture() {
