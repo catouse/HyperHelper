@@ -10,7 +10,7 @@ final class CapsBindingsViewTests: XCTestCase {
         view.render(bindings: presets, capsEnabled: false)
         let toggle: NSSwitch = try control("capsBinding43", in: view)
         let edit: NSButton = try control("editCapsBinding43", in: view)
-        let add: NSButton = try control("addCapsBinding", in: view)
+        let add = view.addButton
         XCTAssertEqual(toggle.state, .on)
         XCTAssertFalse(toggle.isEnabled)
         XCTAssertFalse(edit.isEnabled)
@@ -28,28 +28,32 @@ final class CapsBindingsViewTests: XCTestCase {
         XCTAssertFalse(add.isEnabled)
         view.render(bindings: [], capsEnabled: true)
         XCTAssertTrue(add.isEnabled)
-        XCTAssertEqual(view.arrangedSubviews.count, 1)
+        XCTAssertTrue(view.arrangedSubviews.isEmpty)
     }
 
     @MainActor
     func testEditorAddsEditsAndDeletesWithoutOverwritingOrSavingCancellation() async throws {
-        let view = CapsBindingsView()
-        let host = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 440, height: 280),
-                            styleMask: [.titled], backing: .buffered, defer: false)
-        host.contentView = view
+        let settings = SettingsWindow()
+        let host = try XCTUnwrap(settings.window)
+        let view = try XCTUnwrap(host.contentView)
         host.orderFront(nil)
         defer { host.orderOut(nil) }
-        var bindings = CapsBinding.presets(disabledRules: [])
+        var bindings = CapsBinding.presets()
         var changes = 0
-        view.render(bindings: bindings, capsEnabled: true)
-        view.onChange = {
+        func render() {
+            settings.render(rules: [.caps], paused: false, issue: nil, needsAccess: false, login: .notRegistered,
+                            loginError: nil, showMenuBarIcon: true, capsBindings: bindings)
+        }
+        render()
+        settings.onBindingsChange = {
             changes += 1
             bindings = $0
-            view.render(bindings: $0, capsEnabled: true)
+            render()
         }
-        defer { view.onChange = nil }
+        defer { settings.onBindingsChange = nil }
 
         let add: NSButton = try control("addCapsBinding", in: view)
+        XCTAssertFalse(add.isHiddenOrHasHiddenAncestor)
         add.performClick(nil)
         var sheet = try XCTUnwrap(host.attachedSheet)
         let sources: NSPopUpButton = try control("capsSource", in: try XCTUnwrap(sheet.contentView))
@@ -63,6 +67,7 @@ final class CapsBindingsViewTests: XCTestCase {
         XCTAssertEqual(changes, 1)
 
         let edit: NSButton = try control("editCapsBinding38", in: view)
+        XCTAssertFalse(edit.isHiddenOrHasHiddenAncestor)
         edit.performClick(nil)
         sheet = try XCTUnwrap(host.attachedSheet)
         let editing: NSPopUpButton = try control("capsAction", in: try XCTUnwrap(sheet.contentView))

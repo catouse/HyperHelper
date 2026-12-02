@@ -2,9 +2,9 @@ import AppKit
 
 final class CapsBindingsView: NSStackView {
     var onChange: (([CapsBinding]) -> Void)?
-    private var bindings: [CapsBinding] = []
+    private(set) var bindings: [CapsBinding] = []
     private var capsEnabled = true
-    private let add = NSButton(title: "添加 Caps 组合键…", target: nil, action: nil)
+    let addButton = NSButton(title: "添加 Caps 组合键…", target: nil, action: nil)
     private var rows: [(output: NSTextField, edit: NSButton, toggle: NSSwitch)] = []
 
     init() {
@@ -12,10 +12,9 @@ final class CapsBindingsView: NSStackView {
         orientation = .vertical
         alignment = .leading
         spacing = 4
-        add.target = self
-        add.action = #selector(addBinding)
-        add.identifier = NSUserInterfaceItemIdentifier("addCapsBinding")
-        addArrangedSubview(add)
+        addButton.target = self
+        addButton.action = #selector(addBinding(_:))
+        addButton.identifier = NSUserInterfaceItemIdentifier("addCapsBinding")
     }
 
     @available(*, unavailable)
@@ -27,7 +26,7 @@ final class CapsBindingsView: NSStackView {
         self.bindings = bindings
         self.capsEnabled = capsEnabled
         if rebuild {
-            for view in arrangedSubviews where view !== add {
+            for view in arrangedSubviews {
                 removeArrangedSubview(view)
                 view.removeFromSuperview()
             }
@@ -44,8 +43,8 @@ final class CapsBindingsView: NSStackView {
             row.edit.isEnabled = capsEnabled
         }
         let hasFreeKey = bindings.count < CapsBinding.sourceKeys.count
-        add.isEnabled = capsEnabled && hasFreeKey
-        add.toolTip = hasFreeKey ? nil : "所有可用按键都已分配。"
+        addButton.isEnabled = capsEnabled && hasFreeKey
+        addButton.toolTip = !capsEnabled ? "开启 Caps Lock 后即可添加组合键。" : (hasFreeKey ? nil : "所有可用按键都已分配。")
     }
 
     private static let punctuation = [",": "逗号", ".": "句号", "/": "斜杠", ";": "分号", "'": "引号",
@@ -85,11 +84,17 @@ final class CapsBindingsView: NSStackView {
         rows.append((output, edit, toggle))
     }
 
-    @objc private func addBinding() { showEditor(for: nil) }
+    func revealLastBinding() {
+        guard let edit = rows.last?.edit else { return }
+        window?.makeFirstResponder(edit)
+        edit.scrollToVisible(edit.bounds)
+    }
+
+    @objc private func addBinding(_ sender: NSButton) { showEditor(for: nil, in: sender.window) }
 
     @objc private func editBinding(_ sender: NSButton) {
         guard let current = bindings.first(where: { Int($0.source) == sender.tag }) else { return }
-        showEditor(for: current)
+        showEditor(for: current, in: sender.window)
     }
 
     @objc private func toggleBinding(_ sender: NSSwitch) {
@@ -99,7 +104,7 @@ final class CapsBindingsView: NSStackView {
         onChange?(updated)
     }
 
-    private func showEditor(for original: CapsBinding?) {
+    private func showEditor(for original: CapsBinding?, in window: NSWindow?) {
         guard capsEnabled, let window else { return }
         let sources = NSPopUpButton(frame: .zero, pullsDown: false)
         sources.identifier = NSUserInterfaceItemIdentifier("capsSource")

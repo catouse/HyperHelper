@@ -131,7 +131,7 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
         addRow(statusRow)
         body.setCustomSpacing(14, after: statusRow)
 
-        addSection("Hyper 组合键", hint: "按住触发键，在半秒内按下另一个键。")
+        addSection("Hyper 组合键", action: bindingsView.addButton, hint: "按住触发键，在半秒内按下另一个键。")
         capsDisclosure.isBordered = false
         capsDisclosure.imagePosition = .imageLeading
         capsDisclosure.imageHugsTitle = true
@@ -155,7 +155,13 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
         capsOptions.alignment = .leading
         capsOptions.spacing = 4
         capsOptions.edgeInsets = NSEdgeInsets(top: 2, left: 18, bottom: 4, right: 0)
-        bindingsView.onChange = { [weak self] bindings in self?.onBindingsChange?(bindings) }
+        bindingsView.onChange = { [weak self] bindings in
+            guard let self else { return }
+            let added = bindings.count > self.bindingsView.bindings.count
+            if added { self.setCapsOptionsExpanded(true) }
+            self.onBindingsChange?(bindings)
+            if added { self.bindingsView.revealLastBinding() }
+        }
         capsOptions.addArrangedSubview(bindingsView)
         bindingsView.trailingAnchor.constraint(equalTo: capsOptions.trailingAnchor).isActive = true
         let capsHint = NSTextField(wrappingLabelWithString: KeyRule.caps.help ?? "")
@@ -216,7 +222,7 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
         view.widthAnchor.constraint(equalTo: body.widthAnchor).isActive = true
     }
 
-    private func addSection(_ title: String, hint: String? = nil, separated: Bool = false) {
+    private func addSection(_ title: String, action: NSButton? = nil, hint: String? = nil, separated: Bool = false) {
         if separated {
             let separator = NSStackView()
             separator.orientation = .vertical
@@ -230,7 +236,13 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
         let heading = NSTextField(labelWithString: title)
         heading.font = .systemFont(ofSize: 15, weight: .semibold)
         heading.setAccessibilityRole(NSAccessibility.Role(rawValue: "AXHeading"))
-        addRow(heading)
+        if let action {
+            let row = NSStackView(views: [heading, NSView(), action])
+            row.alignment = .centerY
+            addRow(row)
+        } else {
+            addRow(heading)
+        }
         if let hint {
             let label = NSTextField(wrappingLabelWithString: hint)
             styleHint(label)
