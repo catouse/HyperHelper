@@ -42,16 +42,15 @@ struct CapsChordTrial {
 
     var waiting = false
     private(set) var consumingJ = false
-
-    mutating func handle(_ input: KeyInput, capsChord: Bool, outputs: [KeyOutput]) -> Result {
+    mutating func handle(_ input: KeyInput, capsChord: Bool, outputs: [KeyOutput],
+                         expectedModifiers: KeyModifiers = ChordTrigger.caps.defaultChord.keyModifiers(for: .caps)) -> Result {
         guard case let .key(code, down, repeating) = input, code == kVK_ANSI_J else { return .pass }
         if !down || repeating {
             let consume = consumingJ
             if !down { consumingJ = false }
             return consume ? .consume : .pass
         }
-        let hyper: KeyModifiers = [.rightShift, .rightControl, .rightOption, .rightCommand]
-        consumingJ = waiting && capsChord && outputs.contains(.forward(hyper))
+        consumingJ = waiting && capsChord && outputs.contains(.forward(expectedModifiers))
         guard consumingJ else { return .pass }
         waiting = false
         return .recognized
@@ -115,8 +114,11 @@ final class KeyboardService {
         observers.append((center, token))
     }
 
-    func update(rules: Set<KeyRule>, paused: Bool) {
-        if self.rules != rules || self.paused != paused { cancelGestures() }
+    func update(rules: Set<KeyRule>, paused: Bool, configuration: RuleConfiguration) {
+        if self.rules != rules || self.paused != paused || configuration != engine.configuration { cancelGestures() }
+        if configuration != engine.configuration {
+            engine.configuration = configuration
+        }
         self.rules = rules
         if let inputSourceFailure, !rules.contains(inputSourceFailure) { self.inputSourceFailure = nil }
         self.paused = paused
@@ -306,7 +308,8 @@ final class KeyboardService {
         }
         let outputs = engine.handle(input, physical: physical, at: now)
         let testResult = trial.waiting || trial.consumingJ
-            ? trial.handle(input, capsChord: engine.isCapsChord, outputs: outputs) : .pass
+            ? trial.handle(input, capsChord: engine.isCapsChord, outputs: outputs,
+                           expectedModifiers: engine.configuration[.caps].keyModifiers(for: .caps)) : .pass
         let forward = deliver(outputs, original: testResult == .pass ? event : nil, proxy: proxy)
         schedule()
         if testResult == .recognized { onTestChord?() }

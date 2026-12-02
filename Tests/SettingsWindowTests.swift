@@ -52,7 +52,7 @@ final class SettingsWindowTests: XCTestCase {
 
         content.layoutSubtreeIfNeeded()
         let labels = descendants(of: content).compactMap { $0 as? NSTextField }
-        let headerPositions = try ["切换输入法", "使用组合快捷键", "通用"].map { title in
+        let headerPositions = try ["Hyper 组合键", "切换输入法", "通用"].map { title in
             let header = try XCTUnwrap(labels.first { $0.stringValue == title && !$0.isHiddenOrHasHiddenAncestor })
             return header.convert(header.bounds, to: nil).midY
         }
@@ -108,10 +108,12 @@ final class SettingsWindowTests: XCTestCase {
             settings.render(rules: rules, paused: false, issue: nil, needsAccess: false,
                             login: .notRegistered, loginError: nil, showMenuBarIcon: true, canTryKeys: canTryKeys)
             content.layoutSubtreeIfNeeded()
-            let labels = descendants(of: content).compactMap { $0 as? NSTextField }
-            let outputX = try ["⇧⌃⌥⌘", "⌃⌥⌘", "⌃⇧⌘"].map { symbols in
-                let label = try XCTUnwrap(labels.first { $0.stringValue == symbols && !$0.isHiddenOrHasHiddenAncestor })
-                return label.convert(label.bounds, to: content).minX
+            let menus = descendants(of: content).compactMap { $0 as? NSPopUpButton }
+            let outputX = try ChordTrigger.allCases.map { trigger in
+                let popup = try XCTUnwrap(menus.first { $0.identifier?.rawValue == trigger.rawValue + "Chord" })
+                XCTAssertEqual(popup.selectedTag(), trigger.defaultChord.rawValue)
+                XCTAssertEqual((popup.cell as? NSPopUpButtonCell)?.menuItem?.title, trigger.defaultChord.symbols)
+                return popup.convert(popup.bounds, to: content).minX
             }
             XCTAssertEqual(outputX[0], outputX[1], accuracy: 1)
             XCTAssertEqual(outputX[0], outputX[2], accuracy: 1)
@@ -158,6 +160,39 @@ final class SettingsWindowTests: XCTestCase {
         disclosure.performClick(nil)
         XCTAssertEqual(visibleRuleControls().count, 5)
         XCTAssertEqual(capsToTabDistance(), collapsedDistance, accuracy: 1)
+    }
+
+    @MainActor
+    func testEditingChordUpdatesSummaryAndTrialResult() throws {
+        let settings = SettingsWindow()
+        let content = try XCTUnwrap(settings.window?.contentView)
+        var configuration = RuleConfiguration()
+        func render() {
+            settings.render(rules: [.caps], paused: false, issue: nil, needsAccess: false,
+                            login: .notRegistered, loginError: nil, showMenuBarIcon: true, canTryKeys: true,
+                            configuration: configuration)
+        }
+        settings.onChordChange = { trigger, chord in
+            configuration[trigger] = chord
+            render()
+        }
+        render()
+        let menus = descendants(of: content).compactMap { $0 as? NSPopUpButton }
+        let caps = try XCTUnwrap(menus.first { $0.identifier?.rawValue == "capsChord" })
+        XCTAssertEqual(caps.itemArray.filter { !$0.isSeparatorItem }.count, 15)
+        XCTAssertFalse(try XCTUnwrap(menus.first { $0.identifier?.rawValue == "tabChord" }).isEnabled)
+        XCTAssertTrue(caps.selectItem(withTag: ModifierChord.controlOption.rawValue))
+        XCTAssertTrue(caps.sendAction(caps.action, to: caps.target))
+        XCTAssertEqual(configuration[.caps], .controlOption)
+        XCTAssertEqual((caps.cell as? NSPopUpButtonCell)?.menuItem?.title, "⌃⌥")
+        XCTAssertEqual(caps.toolTip, "Control + Option")
+        let trial = try button("试键", in: content)
+        XCTAssertTrue(trial.sendAction(trial.action, to: trial.target))
+        settings.didRecognizeTestChord()
+        XCTAssertTrue(visibleText("已识别 ⌃⌥ + J", in: content))
+        configuration[.caps] = .command
+        render()
+        XCTAssertFalse(visibleText("已识别", in: content))
     }
 
     @MainActor
@@ -225,6 +260,7 @@ final class SettingsWindowTests: XCTestCase {
             content.layoutSubtreeIfNeeded()
             XCTAssertGreaterThan(document.bounds.height, scroll.contentSize.height)
             let popups = descendants(of: document).compactMap { $0 as? NSPopUpButton }
+                .filter { $0.accessibilityLabel()?.hasSuffix("输入源") == true }
             XCTAssertEqual(popups.count, 2)
             for popup in popups { XCTAssertEqual(popup.titleOfSelectedItem, longName) }
 

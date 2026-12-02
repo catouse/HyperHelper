@@ -2,33 +2,6 @@ import AppKit
 import ApplicationServices
 import ServiceManagement
 
-extension Set where Element == KeyRule {
-    var effectiveRules: Self { contains(.caps) ? self : subtracting([.comma, .period]) }
-}
-
-final class RulePreferences {
-    private let defaults: UserDefaults
-    var rules: Set<KeyRule> {
-        didSet {
-            defaults.set(KeyRule.allCases.filter { !rules.contains($0) }.map(\.rawValue), forKey: "disabledRules")
-        }
-    }
-    var paused: Bool {
-        didSet { defaults.set(paused, forKey: "paused") }
-    }
-    var showMenuBarIcon: Bool {
-        didSet { defaults.set(showMenuBarIcon, forKey: "showMenuBarIcon") }
-    }
-
-    init(defaults: UserDefaults = .standard) {
-        self.defaults = defaults
-        let disabled = Set(defaults.stringArray(forKey: "disabledRules") ?? [])
-        rules = Set(KeyRule.allCases.filter { !disabled.contains($0.rawValue) })
-        paused = defaults.bool(forKey: "paused")
-        showMenuBarIcon = defaults.object(forKey: "showMenuBarIcon") as? Bool ?? true
-    }
-}
-
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let service = KeyboardService()
     private let preferences = RulePreferences()
@@ -122,7 +95,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func applyRules() {
-        service.update(rules: preferences.rules.effectiveRules, paused: preferences.paused)
+        service.update(rules: preferences.rules.effectiveRules, paused: preferences.paused,
+                       configuration: preferences.configuration)
         render()
     }
 
@@ -143,6 +117,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             window.onRetry = { [weak self] in self?.retryCapsMapping() }
             window.onInputSourceChange = { [weak self] rule, id in
                 self?.service.bindInputSource(id, to: rule)
+            }
+            window.onChordChange = { [weak self] trigger, chord in
+                guard let self else { return }
+                self.preferences.configuration[trigger] = chord
+                self.applyRules()
             }
             window.onRuleChange = { [weak self] in self?.change($0, enabled: $1) }
             window.onMenuBarIconChange = { [weak self] visible in
@@ -221,7 +200,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         settings?.render(rules: preferences.rules, paused: paused, issue: problem,
                          needsAccess: needsAccess, login: SMAppService.mainApp.status, loginError: loginError,
                          showMenuBarIcon: preferences.showMenuBarIcon, canTryKeys: service.canTestChord,
-                         recovery: recovery, accessJustGranted: accessJustGranted)
+                         recovery: recovery, accessJustGranted: accessJustGranted, configuration: preferences.configuration)
         if accessJustGranted { defaults.removeObject(forKey: "awaitingAccessSetup") }
     }
 }

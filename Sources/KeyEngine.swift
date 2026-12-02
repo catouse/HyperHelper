@@ -54,6 +54,17 @@ final class KeyEngine {
     private static let modifierCodes: [UInt16] = [59, 62, 58, 61, 56, 60, 55, 54]
 
     var enabled = Set(KeyRule.allCases)
+    var configuration = RuleConfiguration() {
+        didSet { chordOutputs = Self.chordOutputs(for: configuration) }
+    }
+    private var chordOutputs = KeyEngine.chordOutputs(for: RuleConfiguration())
+
+    private static func chordOutputs(for configuration: RuleConfiguration) -> [UInt16: KeyModifiers] {
+        [capsProxy: configuration[.caps].keyModifiers(for: .caps),
+         tab: configuration[.tab].keyModifiers(for: .tab),
+         62: configuration[.rightControl].keyModifiers(for: .rightControl)]
+    }
+
     var repeatDelay: TimeInterval = 0.5
     var repeatInterval: TimeInterval = 1.0 / 12
 
@@ -62,6 +73,7 @@ final class KeyEngine {
         var phase = Phase.pending
         var alone = true
         let started: TimeInterval
+        let chordOutput: KeyModifiers
     }
 
     private var presses: [UInt16: Press] = [:]
@@ -92,13 +104,7 @@ final class KeyEngine {
             switch press.phase {
             case .pending: break
             case .held: flags.formUnion(KeyModifiers.forKey(code))
-            case .chord:
-                switch code {
-                case Self.capsProxy: flags.formUnion([.rightShift, .rightControl, .rightOption, .rightCommand])
-                case Self.tab: flags.formUnion([.leftControl, .leftOption, .leftCommand])
-                case 62: flags.formUnion([.leftControl, .leftShift, .leftCommand])
-                default: flags.formUnion(KeyModifiers.forKey(code))
-                }
+            case .chord: flags.formUnion(press.chordOutput)
             }
         }
         return flags
@@ -147,7 +153,7 @@ final class KeyEngine {
         if rule == .tab && !otherModifiers.isDisjoint(with: [.leftCommand, .rightCommand, .leftShift, .rightShift]) {
             return false
         }
-        presses[code] = Press(started: time)
+        presses[code] = Press(started: time, chordOutput: chordOutputs[code] ?? KeyModifiers.forKey(code))
         return true
     }
 

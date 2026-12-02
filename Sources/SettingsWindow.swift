@@ -16,9 +16,7 @@ private extension KeyRule {
 
     var accessibilityTitle: String {
         switch self {
-        case .caps:         return "Caps Lock 组合为 Shift、Control、Option、Command"
-        case .tab:          return "Tab 组合为 Control、Option、Command"
-        case .rightControl: return "右 Control 组合为 Control、Shift、Command"
+        case .caps, .tab, .rightControl: return "启用\(title)组合键"
         case .leftCommand:  return "短按左 Command 切换输入法"
         case .rightCommand: return "短按右 Command 切换输入法"
         case .comma, .period: return title
@@ -47,6 +45,7 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
     var onAccess: (() -> Void)?
     var onRetry: (() -> Void)?
     var onTryKeysChange: ((Bool) -> Void)?
+    var onChordChange: ((ChordTrigger, ModifierChord) -> Void)?
     var onInputSourceChange: ((KeyRule, String) -> Void)?
 
     private let scrollView = NSScrollView()
@@ -60,6 +59,8 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
     private let menuBarHint = NSTextField(wrappingLabelWithString: "再次打开 HyperHelper 即可返回设置。")
     private let restoreHint = NSTextField(wrappingLabelWithString: "")
     private var switches: [KeyRule: NSSwitch] = [:]
+    private var configuration = RuleConfiguration()
+    private var chordMenus: [ChordTrigger: NSPopUpButton] = [:]
     private var sourceMenus: [KeyRule: NSPopUpButton] = [:]
     private let loginSwitch = NSSwitch()
     private let menuBarSwitch = NSSwitch()
@@ -130,23 +131,7 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
         addRow(statusRow)
         body.setCustomSpacing(14, after: statusRow)
 
-        addSection("切换输入法", hint: "单独按一下 Command，切到所选输入法。")
-        for rule in [KeyRule.leftCommand, .rightCommand] {
-            let row = ruleRow(rule)
-            let popup = NSPopUpButton(frame: .zero, pullsDown: false)
-            popup.target = self
-            popup.action = #selector(selectInputSource(_:))
-            popup.setAccessibilityLabel(rule == .leftCommand ? "左 Command 输入源" : "右 Command 输入源")
-            popup.menu?.autoenablesItems = false
-            popup.widthAnchor.constraint(equalToConstant: 216).isActive = true
-            popup.lineBreakMode = .byTruncatingTail
-            sourceMenus[rule] = popup
-            row.insertArrangedSubview(popup, at: 2)
-            addRow(row)
-        }
-        addHint(sourceHint)
-
-        addSection("使用组合快捷键", hint: "按住左边的键，在半秒内按下另一个键。", separated: true)
+        addSection("Hyper 组合键", hint: "按住触发键，在半秒内按下另一个键。")
         capsDisclosure.isBordered = false
         capsDisclosure.imagePosition = .imageLeading
         capsDisclosure.imageHugsTitle = true
@@ -157,7 +142,7 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
         testButton.target = self
         testButton.action = #selector(toggleKeyTest)
         testButton.setAccessibilityLabel("试按 Caps 组合键")
-        let capsRow = ruleRow(.caps, output: "⇧⌃⌥⌘")
+        let capsRow = ruleRow(.caps)
         capsRow.insertArrangedSubview(testButton, at: 2)
         addRow(capsRow)
         addHint(testHint)
@@ -181,8 +166,27 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
         capsHint.trailingAnchor.constraint(equalTo: capsOptions.trailingAnchor).isActive = true
         addRow(capsOptions)
         setCapsOptionsExpanded(false)
-        addRow(ruleRow(.tab, output: "⌃⌥⌘"))
-        addRow(ruleRow(.rightControl, output: "⌃⇧⌘"))
+        addRow(ruleRow(.tab))
+        addRow(ruleRow(.rightControl))
+
+        addSection("切换输入法", separated: true)
+        for rule in [KeyRule.leftCommand, .rightCommand] {
+            let row = ruleRow(rule)
+            let popup = NSPopUpButton(frame: .zero, pullsDown: false)
+            popup.target = self
+            popup.action = #selector(selectInputSource(_:))
+            popup.setAccessibilityLabel(rule == .leftCommand ? "左 Command 输入源" : "右 Command 输入源")
+            popup.menu?.autoenablesItems = false
+            popup.lineBreakMode = .byTruncatingTail
+            sourceMenus[rule] = popup
+            row.insertArrangedSubview(popup, at: 2)
+            popup.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            addRow(row)
+            if let chordMenu = chordMenus[.caps] {
+                popup.leadingAnchor.constraint(equalTo: chordMenu.leadingAnchor).isActive = true
+            }
+        }
+        addHint(sourceHint)
 
         addSection("通用", separated: true)
         menuBarSwitch.target = self
@@ -216,10 +220,14 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
 
     private func addSection(_ title: String, hint: String? = nil, separated: Bool = false) {
         if separated {
-            let divider = NSBox()
-            divider.boxType = .separator
-            addRow(divider)
-            body.setCustomSpacing(14, after: divider)
+            let separator = NSStackView()
+            separator.orientation = .vertical
+            separator.edgeInsets = NSEdgeInsets(top: 7, left: 0, bottom: 7, right: 0)
+            let line = NSBox()
+            line.boxType = .separator
+            separator.addArrangedSubview(line)
+            addRow(separator)
+            line.widthAnchor.constraint(equalTo: separator.widthAnchor).isActive = true
         }
         let heading = NSTextField(labelWithString: title)
         heading.font = .systemFont(ofSize: 15, weight: .semibold)
@@ -243,46 +251,49 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
         addRow(label)
     }
 
-    private func shortcutMapping(_ rule: KeyRule, output: String) -> NSStackView {
-        let keycap = NSBox()
-        keycap.boxType = .custom
-        keycap.titlePosition = .noTitle
-        keycap.cornerRadius = 5
-        keycap.borderColor = .separatorColor
-        keycap.fillColor = .controlBackgroundColor
-        keycap.contentViewMargins = .zero
-        keycap.widthAnchor.constraint(equalToConstant: 90).isActive = true
-        keycap.heightAnchor.constraint(equalToConstant: 24).isActive = true
+    private func shortcutMapping(_ rule: KeyRule, trigger: ChordTrigger) -> NSStackView {
+        let key: NSControl = rule == .caps ? capsDisclosure : NSTextField(labelWithString: rule.title)
+        key.font = .systemFont(ofSize: NSFont.systemFontSize, weight: .medium)
+        key.alignment = .left
+        key.widthAnchor.constraint(equalToConstant: 100).isActive = true
 
-        let face: NSControl = rule == .caps ? capsDisclosure : NSTextField(labelWithString: rule.title)
-        face.font = .systemFont(ofSize: NSFont.smallSystemFontSize, weight: .medium)
-        keycap.contentView?.addSubview(face)
-        face.translatesAutoresizingMaskIntoConstraints = false
-        face.centerXAnchor.constraint(equalTo: keycap.centerXAnchor).isActive = true
-        face.centerYAnchor.constraint(equalTo: keycap.centerYAnchor).isActive = true
-        if rule == .caps {
-            face.widthAnchor.constraint(equalTo: keycap.widthAnchor).isActive = true
-            face.heightAnchor.constraint(equalTo: keycap.heightAnchor).isActive = true
-        }
-
-        let arrow = NSTextField(labelWithString: "→")
-        arrow.textColor = .secondaryLabelColor
+        let arrow = NSImageView(image: NSImage(systemSymbolName: "arrow.right", accessibilityDescription: nil)!)
+        arrow.symbolConfiguration = .init(pointSize: 10, weight: .regular)
+        arrow.contentTintColor = .secondaryLabelColor
         arrow.setAccessibilityElement(false)
-        let symbols = NSTextField(labelWithString: output)
-        let mapping = NSStackView(views: [keycap, arrow, symbols])
+
+        let popup = NSPopUpButton(frame: .zero, pullsDown: false)
+        popup.identifier = NSUserInterfaceItemIdentifier(trigger.rawValue + "Chord")
+        popup.setAccessibilityLabel("\(rule.title) 输出的修饰键")
+        popup.widthAnchor.constraint(equalToConstant: 108).isActive = true
+        // Keep the closed control compact. The menu spells out each modifier.
+        let cell = popup.cell as? NSPopUpButtonCell
+        cell?.usesItemFromMenu = false
+        cell?.menuItem = NSMenuItem()
+        let choices = [trigger.defaultChord] + ModifierChord.allCases.filter { $0 != trigger.defaultChord }
+        for chord in choices {
+            let suffix = chord == trigger.defaultChord ? "（默认）" : ""
+            popup.addItem(withTitle: "\(chord.symbols)   \(chord.keyNames)\(suffix)")
+            popup.lastItem?.tag = chord.rawValue
+            if chord == trigger.defaultChord { popup.menu?.addItem(.separator()) }
+        }
+        popup.target = self
+        popup.action = #selector(selectChord(_:))
+        chordMenus[trigger] = popup
+        let mapping = NSStackView(views: [key, arrow, popup])
         mapping.alignment = .centerY
         mapping.spacing = 8
         return mapping
     }
 
-    private func ruleRow(_ rule: KeyRule, output: String? = nil) -> NSStackView {
+    private func ruleRow(_ rule: KeyRule) -> NSStackView {
         let control = NSSwitch()
         control.identifier = NSUserInterfaceItemIdentifier(rule.rawValue)
         control.target = self
         control.action = #selector(toggleRule(_:))
         control.setAccessibilityHelp(rule.help)
         switches[rule] = control
-        let leading = output.map { shortcutMapping(rule, output: $0) }
+        let leading = ChordTrigger(rawValue: rule.rawValue).map { shortcutMapping(rule, trigger: $0) }
         let row = switchRow(title: rule.title, control: control, leading: leading)
         control.setAccessibilityLabel(rule.accessibilityTitle)
         row.toolTip = rule.help
@@ -295,7 +306,7 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
         let row = NSStackView(views: [label, NSView(), control])
         row.alignment = .centerY
         row.spacing = 10
-        row.heightAnchor.constraint(greaterThanOrEqualToConstant: 27).isActive = true
+        row.heightAnchor.constraint(greaterThanOrEqualToConstant: 30).isActive = true
         return row
     }
 
@@ -360,7 +371,18 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
 
     func render(rules: Set<KeyRule>, paused: Bool, issue: String?, needsAccess: Bool,
                 login: SMAppService.Status, loginError: String?, showMenuBarIcon: Bool,
-                canTryKeys: Bool = false, recovery: CapsRecoveryAction? = nil, accessJustGranted: Bool = false) {
+                canTryKeys: Bool = false, recovery: CapsRecoveryAction? = nil, accessJustGranted: Bool = false,
+                configuration: RuleConfiguration = RuleConfiguration()) {
+        if self.configuration[.caps] != configuration[.caps] { resetKeyTest() }
+        self.configuration = configuration
+        for (trigger, menu) in chordMenus {
+            let chord = configuration[trigger]
+            menu.selectItem(withTag: chord.rawValue)
+            (menu.cell as? NSPopUpButtonCell)?.menuItem?.title = chord.symbols
+            menu.toolTip = chord.keyNames
+            menu.setAccessibilityValue(chord.keyNames)
+            menu.isEnabled = rules.contains { $0.rawValue == trigger.rawValue }
+        }
         for (rule, control) in switches {
             control.state = rules.contains(rule) ? .on : .off
             if rule == .comma || rule == .period { control.isEnabled = rules.contains(.caps) }
@@ -428,6 +450,12 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
         onRuleChange?(rule, sender.state == .on)
     }
 
+    @objc private func selectChord(_ sender: NSPopUpButton) {
+        guard let trigger = chordMenus.first(where: { $0.value === sender })?.key,
+              let chord = ModifierChord(rawValue: sender.selectedTag()) else { return }
+        onChordChange?(trigger, chord)
+    }
+
     @objc private func selectInputSource(_ sender: NSPopUpButton) {
         guard let rule = sourceMenus.first(where: { $0.value === sender })?.key,
               let id = sender.selectedItem?.representedObject as? String else { return }
@@ -451,7 +479,7 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
     func didRecognizeTestChord() {
         guard waitingForTest else { return }
         resetKeyTest()
-        showTestHint("已识别 ⇧⌃⌥⌘ + J")
+        showTestHint("已识别 \(configuration[.caps].symbols) + J")
         resizeToFit()
     }
 
