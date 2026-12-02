@@ -27,7 +27,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let launchEvent = NSAppleEventManager.shared().currentAppleEvent
         if !preferences.showMenuBarIcon && (service.restorationIssue != nil || Self.isManualOpen(launchEvent)) {
             openSettings()
-        } else if !preferences.paused, !preferences.rules.effectiveRules.isEmpty {
+        } else if !preferences.paused, !preferences.rules.isEmpty {
             if !AXIsProcessTrusted(), !defaults.bool(forKey: "didShowAccessHelp") {
                 defaults.set(true, forKey: "didShowAccessHelp")
                 openSettings()
@@ -95,8 +95,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func applyRules() {
-        service.update(rules: preferences.rules.effectiveRules, paused: preferences.paused,
-                       configuration: preferences.configuration)
+        service.update(rules: preferences.rules, paused: preferences.paused,
+                       configuration: preferences.configuration, capsBindings: preferences.capsBindings)
         render()
     }
 
@@ -117,6 +117,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             window.onRetry = { [weak self] in self?.retryCapsMapping() }
             window.onInputSourceChange = { [weak self] rule, id in
                 self?.service.bindInputSource(id, to: rule)
+            }
+            window.onBindingsChange = { [weak self] bindings in
+                guard let self else { return }
+                self.preferences.capsBindings = bindings
+                self.applyRules()
             }
             window.onChordChange = { [weak self] trigger, chord in
                 guard let self else { return }
@@ -164,7 +169,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func render() {
-        let rules = preferences.rules.effectiveRules
+        let rules = preferences.rules
         let paused = preferences.paused
         let needsAccess = !paused && !rules.isEmpty && !AXIsProcessTrusted()
         let problem = service.restorationIssue ?? (needsAccess ? "需要辅助功能权限" : issue)
@@ -200,7 +205,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         settings?.render(rules: preferences.rules, paused: paused, issue: problem,
                          needsAccess: needsAccess, login: SMAppService.mainApp.status, loginError: loginError,
                          showMenuBarIcon: preferences.showMenuBarIcon, canTryKeys: service.canTestChord,
-                         recovery: recovery, accessJustGranted: accessJustGranted, configuration: preferences.configuration)
+                         recovery: recovery, accessJustGranted: accessJustGranted, configuration: preferences.configuration,
+                         capsBindings: preferences.capsBindings)
         if accessJustGranted { defaults.removeObject(forKey: "awaitingAccessSetup") }
     }
 }

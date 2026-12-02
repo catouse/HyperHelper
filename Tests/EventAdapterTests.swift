@@ -52,7 +52,7 @@ final class EventAdapterTests: XCTestCase {
         for down in [true, false] {
             let event = try XCTUnwrap(KeyboardService.keyboardEvent(
                 source: source, code: 105, down: down, repeatKey: false, modifier: false,
-                sides: [], base: [.maskCommand, .maskShift, .maskAlternate, .maskControl, .maskSecondaryFn], tag: 123))
+                sides: [], base: [.maskCommand, .maskShift, .maskAlternate, .maskControl, .maskSecondaryFn], tag: 123, bare: true))
             XCTAssertEqual(event.type, down ? .keyDown : .keyUp)
             XCTAssertEqual(event.flags, [])
             XCTAssertEqual(event.getIntegerValueField(.keyboardEventKeycode), 105)

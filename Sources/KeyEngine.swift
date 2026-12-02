@@ -1,7 +1,7 @@
 import Foundation
 
 enum KeyRule: String, CaseIterable {
-    case caps, tab, rightControl, leftCommand, rightCommand, comma, period
+    case caps, tab, rightControl, leftCommand, rightCommand
 }
 
 // These are the device-dependent NX modifier bits carried in CGEventFlags.
@@ -41,6 +41,7 @@ enum KeyInput {
 enum KeyOutput: Equatable {
     case forward(KeyModifiers)
     case key(UInt16, down: Bool, repeating: Bool, modifiers: KeyModifiers)
+    case mappedKey(UInt16, down: Bool, repeating: Bool)
     case modifier(UInt16, modifiers: KeyModifiers)
     case toggleCapsLock
     case selectInputSource(KeyRule)
@@ -49,11 +50,20 @@ enum KeyOutput: Equatable {
 final class KeyEngine {
     // Only the HID adapter's chosen placeholder is translated to this value.
     static let capsProxy = UInt16.max
-    private static let tab: UInt16 = 48, space: UInt16 = 49, f13: UInt16 = 105
-    private static let comma: UInt16 = 43, period: UInt16 = 47
+    private static let tab: UInt16 = 48, space: UInt16 = 49
     private static let modifierCodes: [UInt16] = [59, 62, 58, 61, 56, 60, 55, 54]
 
     var enabled = Set(KeyRule.allCases)
+    var capsBindings = CapsBinding.presets() {
+        didSet { bindingIndex = Self.bindingIndex(for: capsBindings) }
+    }
+    private var bindingIndex = KeyEngine.bindingIndex(for: CapsBinding.presets())
+
+    private static func bindingIndex(for bindings: [CapsBinding]) -> [UInt16: CapsAction] {
+        Dictionary(uniqueKeysWithValues: CapsBinding.validated(bindings)
+            .filter(\.enabled).map { ($0.source, $0.action) })
+    }
+
     var configuration = RuleConfiguration() {
         didSet { chordOutputs = Self.chordOutputs(for: configuration) }
     }
@@ -77,13 +87,13 @@ final class KeyEngine {
     }
 
     private var presses: [UInt16: Press] = [:]
-    private var capturedPunctuation: Set<UInt16> = []
+    private var capturedBindings: [UInt16: CapsAction] = [:]
     private var discardedSources: Set<UInt16> = []
     private var repeatAt: TimeInterval?
     private var physical: KeyModifiers = []
     private var delivered: KeyModifiers = []
 
-    var activeTriggerCodes: [UInt16] { Array(presses.keys) + capturedPunctuation }
+    var activeTriggerCodes: [UInt16] { Array(presses.keys) + capturedBindings.keys }
     var isCapsChord: Bool { presses[Self.capsProxy]?.phase == .chord }
 
     var nextDeadline: TimeInterval? {
@@ -188,19 +198,28 @@ final class KeyEngine {
         }
     }
 
-    private func handlePunctuation(_ code: UInt16, down: Bool, repeating: Bool,
-                                   into output: inout [KeyOutput]) -> Bool {
-        if down && !repeating && presses[Self.capsProxy]?.phase == .chord {
-            if (code == Self.comma && enabled.contains(.comma)) || (code == Self.period && enabled.contains(.period)) {
-                capturedPunctuation.insert(code)
+    private func handleBinding(_ code: UInt16, down: Bool, repeating: Bool,
+                               into output: inout [KeyOutput]) -> Bool {
+        let action: CapsAction
+        if let captured = capturedBindings[code] {
+            if down && !repeating { return true }
+            action = captured
+            if !down {
+                capturedBindings.removeValue(forKey: code)
+                if capturedBindings.values.contains(action) { return true }
             }
+        } else {
+            guard down, !repeating, isCapsChord, let binding = bindingIndex[code] else { return false }
+            action = binding
+            let alreadyDown = capturedBindings.values.contains(action)
+            capturedBindings[code] = action
+            if alreadyDown { return true }
         }
-        guard capturedPunctuation.contains(code) else { return false }
-        if !down { capturedPunctuation.remove(code) }
-        if code == Self.comma {
+
+        if let target = action.keyCode {
             let restore = delivered
             publish([], into: &output)
-            output.append(.key(Self.f13, down: down, repeating: repeating, modifiers: []))
+            output.append(.mappedKey(target, down: down, repeating: repeating))
             publish(restore, into: &output)
         }
         return true
@@ -219,7 +238,7 @@ final class KeyEngine {
         }
         // Most input is ordinary typing. Preserve that event in place, including
         // autorepeat and flags, with no deadline checks or synthesized transitions.
-        if presses.isEmpty && capturedPunctuation.isEmpty {
+        if presses.isEmpty && capturedBindings.isEmpty {
             var forward = true
             if case let .key(code, down: true, repeating: false) = input, let rule = rule(for: code) {
                 forward = !enabled.contains(rule)
@@ -243,7 +262,7 @@ final class KeyEngine {
 
         case let .key(code, down, repeating):
             let side = KeyModifiers.forKey(code)
-            if presses.isEmpty && capturedPunctuation.isEmpty {
+            if presses.isEmpty && capturedBindings.isEmpty {
                 // A key may already be held when the tap starts or regains access.
                 delivered = down ? current.subtracting(side) : current.union(side)
             }
@@ -264,8 +283,7 @@ final class KeyEngine {
                 if !down { finish(code, at: time, into: &output) }
                 return output
             }
-            if (code == Self.comma || code == Self.period) &&
-                handlePunctuation(code, down: down, repeating: repeating, into: &output) {
+            if handleBinding(code, down: down, repeating: repeating, into: &output) {
                 return output
             }
 
@@ -312,11 +330,11 @@ final class KeyEngine {
     // Hand modifier ownership back to the physical keyboard; don't run tap actions.
     func reset(physical current: KeyModifiers? = nil) -> [KeyOutput] {
         if let current { physical = current }
-        guard !presses.isEmpty || !capturedPunctuation.isEmpty else {
+        guard !presses.isEmpty || !capturedBindings.isEmpty else {
             delivered = physical
             return []
         }
-        discardedSources.formUnion(capturedPunctuation)
+        discardedSources.formUnion(capturedBindings.keys)
         for code in presses.keys where KeyModifiers.forKey(code).isEmpty {
             discardedSources.insert(code)
         }
@@ -324,11 +342,13 @@ final class KeyEngine {
         if presses[Self.tab]?.phase == .held {
             output.append(.key(Self.tab, down: false, repeating: false, modifiers: delivered))
         }
-        if capturedPunctuation.contains(Self.comma) {
-            output.append(.key(Self.f13, down: false, repeating: false, modifiers: []))
+        for action in Set(capturedBindings.values) {
+            if let target = action.keyCode {
+                output.append(.mappedKey(target, down: false, repeating: false))
+            }
         }
         presses.removeAll()
-        capturedPunctuation.removeAll()
+        capturedBindings.removeAll()
         repeatAt = nil
         publish(physical, into: &output)
         return output

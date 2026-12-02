@@ -49,10 +49,10 @@ final class KeyEngineTests: XCTestCase {
 
     func testPunctuationRulesKeepThePartnerKeyUntilRelease() {
         _ = key(caps, true, 0)
-        XCTAssertEqual(key(43, true, 0.1), [.key(105, down: true, repeating: false, modifiers: [])])
+        XCTAssertEqual(key(43, true, 0.1), [.mappedKey(105, down: true, repeating: false)])
         _ = key(caps, false, 0.2)
-        XCTAssertEqual(key(43, true, 0.3, repeating: true), [.key(105, down: true, repeating: true, modifiers: [])])
-        XCTAssertEqual(key(43, false, 0.4), [.key(105, down: false, repeating: false, modifiers: [])])
+        XCTAssertEqual(key(43, true, 0.3, repeating: true), [.mappedKey(105, down: true, repeating: true)])
+        XCTAssertEqual(key(43, false, 0.4), [.mappedKey(105, down: false, repeating: false)])
         XCTAssertEqual(key(43, true, 0.45), [.forward([])])
 
         _ = key(caps, true, 1)
@@ -67,15 +67,15 @@ final class KeyEngineTests: XCTestCase {
         _ = key(caps, true, 0)
         _ = key(8, true, 0.02)
         let result = key(43, true, 0.03)
-        let bare = KeyOutput.key(105, down: true, repeating: false, modifiers: [])
+        let bare = KeyOutput.mappedKey(105, down: true, repeating: false)
         XCTAssertEqual(result.firstIndex(of: bare), 4)
         XCTAssertEqual(result.last, .modifier(54, modifiers: hyper))
         XCTAssertEqual(key(8, false, 0.04), [.forward(hyper)])
-        XCTAssertTrue(key(43, false, 0.05).contains(.key(105, down: false, repeating: false, modifiers: [])))
+        XCTAssertTrue(key(43, false, 0.05).contains(.mappedKey(105, down: false, repeating: false)))
     }
 
     func testIndependentPunctuationSwitchesAndPlainPhysicalCombos() {
-        engine.enabled.remove(.comma)
+        engine.capsBindings = CapsBinding.presets(disabledRules: ["comma"])
         _ = key(caps, true, 0)
         XCTAssertEqual(key(43, true, 0.03).last, .forward(hyper))
         XCTAssertEqual(key(43, false, 0.04), [.forward(hyper)])
@@ -191,7 +191,7 @@ final class KeyEngineTests: XCTestCase {
         XCTAssertEqual(engine.advance(to: 2), [])
         _ = key(caps, true, 3)
         _ = key(43, true, 3.1)
-        XCTAssertEqual(engine.reset(), [.key(105, down: false, repeating: false, modifiers: [])])
+        XCTAssertEqual(engine.reset(), [.mappedKey(105, down: false, repeating: false)])
     }
 
     func testChangingRulesWithHeldKeysDoesNotLeakOrphanReleases() {
@@ -205,7 +205,7 @@ final class KeyEngineTests: XCTestCase {
 
         _ = key(caps, true, 2)
         _ = key(43, true, 2.1)
-        XCTAssertEqual(engine.reset(), [.key(105, down: false, repeating: false, modifiers: [])])
+        XCTAssertEqual(engine.reset(), [.mappedKey(105, down: false, repeating: false)])
         XCTAssertEqual(key(43, false, 2.2), [])
         XCTAssertEqual(key(caps, false, 2.3), [])
         XCTAssertEqual(key(43, true, 2.4), [.forward([])])

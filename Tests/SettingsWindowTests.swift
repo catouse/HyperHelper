@@ -31,14 +31,16 @@ final class SettingsWindowTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suite) }
         defaults.set(["caps", "tab", "rightControl", "leftCommand", "rightCommand", "period"], forKey: "disabledRules")
         let prefs = RulePreferences(defaults: defaults)
-        XCTAssertEqual(prefs.rules, [.comma])
-        XCTAssertTrue(prefs.rules.effectiveRules.isEmpty)
+        XCTAssertTrue(prefs.rules.isEmpty)
+        let migrated = [CapsBinding(source: 43, action: .f13), CapsBinding(source: 47, action: .block, enabled: false)]
+        XCTAssertEqual(prefs.capsBindings, migrated)
         prefs.rules.insert(.caps)
-        XCTAssertEqual(prefs.rules.effectiveRules, [.caps, .comma])
-        prefs.rules.remove(.caps)
         let reopened = RulePreferences(defaults: defaults)
-        XCTAssertEqual(reopened.rules, [.comma])
-        XCTAssertTrue(reopened.rules.effectiveRules.isEmpty)
+        XCTAssertEqual(reopened.capsBindings, migrated)
+        reopened.capsBindings = [CapsBinding(source: 4, action: .left)]
+        XCTAssertEqual(RulePreferences(defaults: defaults).capsBindings, [CapsBinding(source: 4, action: .left)])
+        reopened.capsBindings = []
+        XCTAssertEqual(RulePreferences(defaults: defaults).capsBindings, [])
     }
 
     @MainActor
@@ -91,11 +93,11 @@ final class SettingsWindowTests: XCTestCase {
     func testCapsDisclosureAndRuleActions() throws {
         let settings = SettingsWindow()
         let content = try XCTUnwrap(settings.window?.contentView)
-        let rules = Set(KeyRule.allCases).subtracting([.period])
+        let rules = Set(KeyRule.allCases)
 
         func visibleRuleControls() -> [NSSwitch] {
             descendants(of: content).compactMap { $0 as? NSSwitch }
-                .filter { !$0.isHiddenOrHasHiddenAncestor && KeyRule(rawValue: $0.identifier?.rawValue ?? "") != nil }
+                .filter { !$0.isHiddenOrHasHiddenAncestor && ($0.identifier?.rawValue != nil) }
         }
         let caps = try ruleSwitch(.caps, in: content)
         let tab = try ruleSwitch(.tab, in: content)
@@ -146,12 +148,15 @@ final class SettingsWindowTests: XCTestCase {
             XCTAssertEqual(requestedState, !rules.contains(rule))
         }
 
-        let comma = try ruleSwitch(.comma, in: content)
-        let period = try ruleSwitch(.period, in: content)
+        let comma = try XCTUnwrap(descendants(of: content).compactMap { $0 as? NSSwitch }
+            .first { $0.identifier?.rawValue == "capsBinding43" })
+        let period = try XCTUnwrap(descendants(of: content).compactMap { $0 as? NSSwitch }
+            .first { $0.identifier?.rawValue == "capsBinding47" })
         for capsEnabled in [false, true] {
             settings.render(rules: capsEnabled ? rules : rules.subtracting([.caps]),
                             paused: false, issue: nil, needsAccess: false,
-                            login: .notRegistered, loginError: nil, showMenuBarIcon: true)
+                            login: .notRegistered, loginError: nil, showMenuBarIcon: true,
+                            capsBindings: CapsBinding.presets(disabledRules: ["period"]))
             XCTAssertEqual(comma.isEnabled, capsEnabled)
             XCTAssertEqual(period.isEnabled, capsEnabled)
             XCTAssertEqual(comma.state, .on)
@@ -167,10 +172,11 @@ final class SettingsWindowTests: XCTestCase {
         let settings = SettingsWindow()
         let content = try XCTUnwrap(settings.window?.contentView)
         var configuration = RuleConfiguration()
+        var bindings = CapsBinding.presets()
         func render() {
             settings.render(rules: [.caps], paused: false, issue: nil, needsAccess: false,
                             login: .notRegistered, loginError: nil, showMenuBarIcon: true, canTryKeys: true,
-                            configuration: configuration)
+                            configuration: configuration, capsBindings: bindings)
         }
         settings.onChordChange = { trigger, chord in
             configuration[trigger] = chord
@@ -193,6 +199,12 @@ final class SettingsWindowTests: XCTestCase {
         configuration[.caps] = .command
         render()
         XCTAssertFalse(visibleText("已识别", in: content))
+        bindings.append(CapsBinding(source: 38, action: .down))
+        render()
+        XCTAssertTrue(trial.sendAction(trial.action, to: trial.target))
+        XCTAssertTrue(visibleText("半秒内按下 空格", in: content))
+        settings.didRecognizeTestChord()
+        XCTAssertTrue(visibleText("已识别 ⌘ + 空格", in: content))
     }
 
     @MainActor

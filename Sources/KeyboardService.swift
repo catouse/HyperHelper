@@ -41,17 +41,18 @@ struct CapsChordTrial {
     enum Result { case pass, recognized, consume }
 
     var waiting = false
-    private(set) var consumingJ = false
+    var partner: CapsTrialPartner = .j
+    private(set) var consumedKeys = Set<UInt16>()
+
     mutating func handle(_ input: KeyInput, capsChord: Bool, outputs: [KeyOutput],
                          expectedModifiers: KeyModifiers = ChordTrigger.caps.defaultChord.keyModifiers(for: .caps)) -> Result {
-        guard case let .key(code, down, repeating) = input, code == kVK_ANSI_J else { return .pass }
-        if !down || repeating {
-            let consume = consumingJ
-            if !down { consumingJ = false }
-            return consume ? .consume : .pass
-        }
-        consumingJ = waiting && capsChord && outputs.contains(.forward(expectedModifiers))
-        guard consumingJ else { return .pass }
+        guard case let .key(code, down, repeating) = input else { return .pass }
+        if !down { return consumedKeys.remove(code) != nil ? .consume : .pass }
+        if repeating { return consumedKeys.contains(code) ? .consume : .pass }
+        // A fresh down can also follow a missed up.
+        consumedKeys.remove(code)
+        guard waiting, code == partner.code, capsChord, outputs.contains(.forward(expectedModifiers)) else { return .pass }
+        consumedKeys.insert(code)
         waiting = false
         return .recognized
     }
@@ -114,8 +115,12 @@ final class KeyboardService {
         observers.append((center, token))
     }
 
-    func update(rules: Set<KeyRule>, paused: Bool, configuration: RuleConfiguration) {
-        if self.rules != rules || self.paused != paused || configuration != engine.configuration { cancelGestures() }
+    func update(rules: Set<KeyRule>, paused: Bool, configuration: RuleConfiguration, capsBindings: [CapsBinding]) {
+        let bindingsChanged = capsBindings != engine.capsBindings
+        if self.rules != rules || self.paused != paused || configuration != engine.configuration || bindingsChanged {
+            cancelGestures()
+        }
+        if bindingsChanged { engine.capsBindings = capsBindings }
         if configuration != engine.configuration {
             engine.configuration = configuration
         }
@@ -133,6 +138,7 @@ final class KeyboardService {
     }
 
     func setTestingChord(_ enabled: Bool) {
+        if enabled { trial.partner = CapsTrialPartner.preferred(for: engine.capsBindings) }
         trial.waiting = enabled && canTestChord
     }
 
@@ -307,7 +313,7 @@ final class KeyboardService {
             input = .pointer(engages: Self.pointerDown.contains(type))
         }
         let outputs = engine.handle(input, physical: physical, at: now)
-        let testResult = trial.waiting || trial.consumingJ
+        let testResult = trial.waiting || !trial.consumedKeys.isEmpty
             ? trial.handle(input, capsChord: engine.isCapsChord, outputs: outputs,
                            expectedModifiers: engine.configuration[.caps].keyModifiers(for: .caps)) : .pass
         let forward = deliver(outputs, original: testResult == .pass ? event : nil, proxy: proxy)
@@ -375,6 +381,8 @@ final class KeyboardService {
             case .modifier(let code, let modifiers):
                 post(code: code, down: modifiers.contains(KeyModifiers.forKey(code)), repeatKey: false,
                      modifier: true, sides: modifiers, proxy: proxy)
+            case .mappedKey(let code, let down, let repeating):
+                post(code: code, down: down, repeatKey: repeating, modifier: false, sides: [], bare: true, proxy: proxy)
             case .key(let code, let down, let repeating, let modifiers):
                 post(code: code, down: down, repeatKey: repeating, modifier: false, sides: modifiers, proxy: proxy)
             case .toggleCapsLock:
@@ -395,20 +403,18 @@ final class KeyboardService {
     }
 
     private func post(code: UInt16, down: Bool, repeatKey: Bool, modifier: Bool,
-                      sides: KeyModifiers, proxy: CGEventTapProxy?) {
+                      sides: KeyModifiers, bare: Bool = false, proxy: CGEventTapProxy?) {
         guard let event = Self.keyboardEvent(source: source, code: code, down: down, repeatKey: repeatKey,
-                                             modifier: modifier, sides: sides, base: lastFlags, tag: eventTag)
+                                             modifier: modifier, sides: sides, base: lastFlags, tag: eventTag, bare: bare)
         else { return }
         if let proxy { event.tapPostEvent(proxy) } else { event.post(tap: .cgSessionEventTap) }
     }
 
     static func keyboardEvent(source: CGEventSource?, code: UInt16, down: Bool, repeatKey: Bool,
-                              modifier: Bool, sides: KeyModifiers, base: CGEventFlags, tag: Int64) -> CGEvent? {
+                              modifier: Bool, sides: KeyModifiers, base: CGEventFlags, tag: Int64, bare: Bool = false) -> CGEvent? {
         guard let event = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: down) else { return nil }
         if modifier { event.type = .flagsChanged }
-        // F13 is the unmodified output of the comma rule. Fn can be set merely
-        // because its source event (Caps' placeholder) was a function key.
-        let baseFlags: CGEventFlags = code == 105 ? [] : base.intersection([.maskAlphaShift, .maskSecondaryFn])
+        let baseFlags: CGEventFlags = bare ? [] : base.intersection([.maskAlphaShift, .maskSecondaryFn])
         event.flags = EventModifiers.writing(sides, to: baseFlags)
         event.setIntegerValueField(.keyboardEventAutorepeat, value: repeatKey ? 1 : 0)
         event.setIntegerValueField(.eventSourceUserData, value: tag)

@@ -9,8 +9,6 @@ private extension KeyRule {
         case .rightControl: return "右 Control"
         case .leftCommand:  return "短按左 ⌘"
         case .rightCommand: return "短按右 ⌘"
-        case .comma:        return "Caps + 逗号发送 F13"
-        case .period:       return "屏蔽 Caps + 句号"
         }
     }
 
@@ -19,7 +17,6 @@ private extension KeyRule {
         case .caps, .tab, .rightControl: return "启用\(title)组合键"
         case .leftCommand:  return "短按左 Command 切换输入法"
         case .rightCommand: return "短按右 Command 切换输入法"
-        case .comma, .period: return title
         }
     }
 
@@ -45,6 +42,7 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
     var onAccess: (() -> Void)?
     var onRetry: (() -> Void)?
     var onTryKeysChange: ((Bool) -> Void)?
+    var onBindingsChange: (([CapsBinding]) -> Void)?
     var onChordChange: ((ChordTrigger, ModifierChord) -> Void)?
     var onInputSourceChange: ((KeyRule, String) -> Void)?
 
@@ -52,6 +50,8 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
     private let settingsDocument = SettingsDocumentView()
     private let body = NSStackView()
     private let capsOptions = NSStackView()
+    private let bindingsView = CapsBindingsView()
+    private var trialPartner = CapsTrialPartner.j
     private let capsDisclosure = NSButton(title: KeyRule.caps.title, target: nil, action: nil)
     private let sourceHint = NSTextField(wrappingLabelWithString: "")
     private var missingSources = Set<KeyRule>()
@@ -155,11 +155,9 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
         capsOptions.alignment = .leading
         capsOptions.spacing = 4
         capsOptions.edgeInsets = NSEdgeInsets(top: 2, left: 18, bottom: 4, right: 0)
-        for rule in [KeyRule.comma, .period] {
-            let row = ruleRow(rule)
-            capsOptions.addArrangedSubview(row)
-            row.trailingAnchor.constraint(equalTo: capsOptions.trailingAnchor).isActive = true
-        }
+        bindingsView.onChange = { [weak self] bindings in self?.onBindingsChange?(bindings) }
+        capsOptions.addArrangedSubview(bindingsView)
+        bindingsView.trailingAnchor.constraint(equalTo: capsOptions.trailingAnchor).isActive = true
         let capsHint = NSTextField(wrappingLabelWithString: KeyRule.caps.help ?? "")
         styleHint(capsHint)
         capsOptions.addArrangedSubview(capsHint)
@@ -372,8 +370,11 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
     func render(rules: Set<KeyRule>, paused: Bool, issue: String?, needsAccess: Bool,
                 login: SMAppService.Status, loginError: String?, showMenuBarIcon: Bool,
                 canTryKeys: Bool = false, recovery: CapsRecoveryAction? = nil, accessJustGranted: Bool = false,
-                configuration: RuleConfiguration = RuleConfiguration()) {
-        if self.configuration[.caps] != configuration[.caps] { resetKeyTest() }
+                configuration: RuleConfiguration = RuleConfiguration(), capsBindings: [CapsBinding] = CapsBinding.presets()) {
+        let partner = CapsTrialPartner.preferred(for: capsBindings)
+        if self.configuration[.caps] != configuration[.caps] || trialPartner != partner { resetKeyTest() }
+        trialPartner = partner
+        bindingsView.render(bindings: capsBindings, capsEnabled: rules.contains(.caps))
         self.configuration = configuration
         for (trigger, menu) in chordMenus {
             let chord = configuration[trigger]
@@ -385,10 +386,9 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
         }
         for (rule, control) in switches {
             control.state = rules.contains(rule) ? .on : .off
-            if rule == .comma || rule == .period { control.isEnabled = rules.contains(.caps) }
         }
         updateSourceControls()
-        let hasActiveRules = !rules.effectiveRules.isEmpty
+        let hasActiveRules = !rules.isEmpty
         if needsAccess || paused || !hasActiveRules { justGrantedAccess = false }
         if (neededAccess || accessJustGranted) && !needsAccess && !paused && hasActiveRules && issue == nil {
             justGrantedAccess = true
@@ -470,7 +470,7 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
             waitingForTest = true
             testButton.title = "取消试键"
             testButton.setAccessibilityLabel(testButton.title)
-            showTestHint("按住 Caps Lock，半秒内按下 J。")
+            showTestHint("按住 Caps Lock，半秒内按下 \(trialPartner.title)。")
             onTryKeysChange?(true)
         }
         resizeToFit()
@@ -479,7 +479,7 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
     func didRecognizeTestChord() {
         guard waitingForTest else { return }
         resetKeyTest()
-        showTestHint("已识别 \(configuration[.caps].symbols) + J")
+        showTestHint("已识别 \(configuration[.caps].symbols) + \(trialPartner.title)")
         resizeToFit()
     }
 

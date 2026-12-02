@@ -75,14 +75,13 @@ struct RuleConfiguration: Equatable {
     }
 }
 
-extension Set where Element == KeyRule {
-    var effectiveRules: Self { contains(.caps) ? self : subtracting([.comma, .period]) }
-}
-
 final class RulePreferences {
     private let defaults: UserDefaults
     var configuration: RuleConfiguration {
         didSet { defaults.set(configuration.stored, forKey: "chordOutputs") }
+    }
+    var capsBindings: [CapsBinding] {
+        didSet { defaults.set(capsBindings.map(\.propertyList), forKey: "capsBindings") }
     }
     var rules: Set<KeyRule> {
         didSet {
@@ -100,8 +99,29 @@ final class RulePreferences {
         self.defaults = defaults
         configuration = RuleConfiguration(stored: defaults.dictionary(forKey: "chordOutputs") ?? [:])
         let disabled = Set(defaults.stringArray(forKey: "disabledRules") ?? [])
+        if let stored = defaults.array(forKey: "capsBindings") {
+            capsBindings = CapsBinding.validated(stored.compactMap(CapsBinding.init(propertyList:)))
+        } else {
+            capsBindings = CapsBinding.presets(disabledRules: disabled)
+            // Persist legacy punctuation switches before a later rule edit rewrites disabledRules.
+            defaults.set(capsBindings.map(\.propertyList), forKey: "capsBindings")
+        }
         rules = Set(KeyRule.allCases.filter { !disabled.contains($0.rawValue) })
         paused = defaults.bool(forKey: "paused")
         showMenuBarIcon = defaults.object(forKey: "showMenuBarIcon") as? Bool ?? true
+    }
+}
+
+private extension CapsBinding {
+    var propertyList: [String: Any] {
+        ["source": Int(source), "action": action.rawValue, "enabled": enabled]
+    }
+
+    init?(propertyList: Any) {
+        guard let row = propertyList as? [String: Any],
+              let code = row["source"] as? Int, let source = UInt16(exactly: code),
+              let name = row["action"] as? String, let action = CapsAction(rawValue: name),
+              let enabled = row["enabled"] as? Bool else { return nil }
+        self.init(source: source, action: action, enabled: enabled)
     }
 }

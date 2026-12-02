@@ -26,7 +26,7 @@ final class RuleStatusTests: XCTestCase {
     func testEmptyRulesOfferAnActionUntilAnEffectiveRuleIsEnabled() throws {
         let settings = SettingsWindow()
         let content = try XCTUnwrap(settings.window?.contentView)
-        for rules: Set<KeyRule> in [[], [.comma, .period], [.tab]] {
+        for rules: Set<KeyRule> in [[], [.tab]] {
             settings.render(rules: rules, paused: false, issue: nil, needsAccess: false,
                             login: .notRegistered, loginError: nil, showMenuBarIcon: true)
             let labels = visibleViews(in: content).compactMap { $0 as? NSTextField }
