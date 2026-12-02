@@ -244,6 +244,44 @@ final class SettingsWindowTests: XCTestCase {
     }
 
     @MainActor
+    func testInputSourceRowsKeepTheirSwitchesAlignedForShortAndLongNames() throws {
+        let settings = SettingsWindow()
+        let window = try XCTUnwrap(settings.window)
+        let content = try XCTUnwrap(window.contentView)
+        let scroll = try XCTUnwrap(([content] + descendants(of: content)).compactMap { $0 as? NSScrollView }.first)
+        let document = try XCTUnwrap(scroll.documentView)
+        scroll.scrollerStyle = .legacy
+        scroll.autohidesScrollers = false
+        let width = content.bounds.width
+        settings.render(rules: Set(KeyRule.allCases), paused: false, issue: nil, needsAccess: false,
+                        login: .notRegistered, loginError: nil, showMenuBarIcon: true)
+
+        for name in ["ABC", String(repeating: "输入源名称", count: 60)] {
+            let source = InputSourceOption(id: "test", name: name, languages: ["zh"])
+            settings.renderInputSources([source], leftID: source.id, rightID: source.id)
+            window.setContentSize(NSSize(width: width, height: 360))
+            content.layoutSubtreeIfNeeded()
+            let reference = try ruleSwitch(.caps, in: content)
+            let trailing = reference.convert(reference.bounds, to: document).maxX
+            let switches = descendants(of: document).compactMap { $0 as? NSSwitch }.filter { !$0.isHiddenOrHasHiddenAncestor }
+            for control in switches {
+                XCTAssertEqual(control.convert(control.bounds, to: document).maxX, trailing, accuracy: 1,
+                               control.accessibilityLabel() ?? "")
+            }
+            let menus = descendants(of: document).compactMap { $0 as? NSPopUpButton }
+                .filter { $0.accessibilityLabel()?.hasSuffix("输入源") == true }
+            XCTAssertEqual(menus.count, 2)
+            for menu in menus {
+                XCTAssertGreaterThan(menu.bounds.width, 0)
+                XCTAssertLessThan(menu.convert(menu.bounds, to: document).maxX, reference.convert(reference.bounds, to: document).minX)
+                XCTAssertEqual(menu.titleOfSelectedItem, name)
+            }
+            XCTAssertEqual(content.bounds.width, width, accuracy: 1)
+            XCTAssertEqual(document.bounds.width, scroll.contentSize.width, accuracy: 1)
+        }
+    }
+
+    @MainActor
     func testOverflowKeepsControlsReachableInBothAppearances() throws {
         let settings = SettingsWindow()
         let window = try XCTUnwrap(settings.window)

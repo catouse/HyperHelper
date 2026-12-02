@@ -177,7 +177,7 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
             popup.menu?.autoenablesItems = false
             popup.lineBreakMode = .byTruncatingTail
             sourceMenus[rule] = popup
-            row.insertArrangedSubview(popup, at: 2)
+            row.insertArrangedSubview(popup, at: 1)
             popup.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
             addRow(row)
             if let chordMenu = chordMenus[.caps] {
