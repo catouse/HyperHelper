@@ -55,6 +55,10 @@ xcodebuild -project HyperHelper.xcodeproj -scheme HyperHelper -destination 'plat
 
 ## 本机构建记录
 
+2026-12-03 的可配置规则版本通过 55 项 XCTest。已验证双架构 Release、本机签名、长列表定位和规则计算耗时。详见[体验走查与后续方案](Design/UX-review.md)。
+
+### 既有版本实测
+
 - 在 macOS 27.0.1 上通过 37 项 XCTest。Release 为 Apple Silicon 和 Intel 通用应用，已通过本机签名校验。
 - 在实际设置窗口验证了规则开关，以及登录项的注册和注销。通过 IOKit 识别了内置键盘和蓝牙 MX Mechanical Mini。
 - 授权生效后，WindowServer 确认有一个启用的 HyperHelper 会话事件过滤器。内置和 MX 两块键盘均读回 Caps → F20；关闭 Caps 规则后，两块键盘的映射均为空，重新开启后均恢复。
