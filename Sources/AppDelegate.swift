@@ -51,7 +51,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         service.onTestChord = { [weak self] in self?.settings?.didRecognizeTestChord() }
         applyRules()
         let defaults = UserDefaults.standard
-        if service.restorationIssue != nil && !preferences.showMenuBarIcon {
+        let launchEvent = NSAppleEventManager.shared().currentAppleEvent
+        if !preferences.showMenuBarIcon && (service.restorationIssue != nil || Self.isManualOpen(launchEvent)) {
             openSettings()
         } else if !preferences.paused, !preferences.rules.effectiveRules.isEmpty {
             if !AXIsProcessTrusted(), !defaults.bool(forKey: "didShowAccessHelp") {
@@ -61,6 +62,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 openSettings()
             }
         }
+    }
+
+    static func isManualOpen(_ event: NSAppleEventDescriptor?) -> Bool {
+        guard let event, event.eventClass == kCoreEventClass, event.eventID == kAEOpenApplication else { return false }
+        let reason = event.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue
+        return reason != keyAELaunchedAsLogInItem && reason != keyAELaunchedAsServiceItem
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
