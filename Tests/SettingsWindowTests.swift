@@ -53,7 +53,7 @@ final class SettingsWindowTests: XCTestCase {
         XCTAssertFalse(try XCTUnwrap(settings.window).isVisible)
 
         let toolbar = try XCTUnwrap(settings.window?.toolbar)
-        XCTAssertEqual(toolbar.items.map(\.label), ["通用", "组合键", "输入法"])
+        XCTAssertEqual(toolbar.items.map(\.label), ["通用", "Hyper键", "输入法切换"])
         XCTAssertEqual(toolbar.selectedItemIdentifier, SettingsPage.chords.itemID)
         let rightControl = try ruleSwitch(.rightControl, in: content)
         let general = try XCTUnwrap(toolbar.items.first)

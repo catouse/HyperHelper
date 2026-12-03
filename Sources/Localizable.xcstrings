@@ -206,6 +206,47 @@
         }
       }
     },
+    "Hyper键" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hyper键"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hyper鍵"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hyper Keys"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hyperキー"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hyper-Tasten"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Touches Hyper"
+          }
+        }
+      }
+    },
     "“%@”已设置 Caps 映射" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3445,47 +3486,6 @@
         }
       }
     },
-    "组合键" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "组合键"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "組合鍵"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Key Chords"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "キーの組み合わせ"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tastenkürzel"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Raccourcis"
-          }
-        }
-      }
-    },
     "编辑 Caps Lock 加%@" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4019,43 +4019,43 @@
         }
       }
     },
-    "输入法" : {
+    "输入法切换" : {
       "extractionState" : "manual",
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "输入法"
+            "value" : "输入法切换"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "輸入法"
+            "value" : "輸入法切換"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Input Sources"
+            "value" : "Input Switching"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "入力ソース"
+            "value" : "入力ソースの切り替え"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Eingabequellen"
+            "value" : "Eingabequelle wechseln"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sources de saisie"
+            "value" : "Changer de source de saisie"
           }
         }
       }

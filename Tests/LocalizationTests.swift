@@ -45,22 +45,23 @@ final class LocalizationTests: XCTestCase {
         XCTAssertEqual(picker.titleOfSelectedItem, "跟随系统")
         XCTAssertTrue(window.makeFirstResponder(picker))
 
-        let samples: [(AppLanguage, String, String)] = [
-            (.traditionalChinese, "輔助使用權限", "一般"),
-            (.english, "Accessibility", "General"),
-            (.japanese, "アクセシビリティ", "一般"),
-            (.german, "Bedienungshilfen", "Allgemein"),
-            (.french, "Accessibilité", "Général"),
-            (.simplifiedChinese, "辅助功能权限", "通用"),
-            (.system, "Bedienungshilfen", "Allgemein")
+        let samples: [(AppLanguage, String, [String])] = [
+            (.traditionalChinese, "輔助使用權限", ["一般", "Hyper鍵", "輸入法切換"]),
+            (.english, "Accessibility", ["General", "Hyper Keys", "Input Switching"]),
+            (.japanese, "アクセシビリティ", ["一般", "Hyperキー", "入力ソースの切り替え"]),
+            (.german, "Bedienungshilfen", ["Allgemein", "Hyper-Tasten", "Eingabequelle wechseln"]),
+            (.french, "Accessibilité", ["Général", "Touches Hyper", "Changer de source de saisie"]),
+            (.simplifiedChinese, "辅助功能权限", ["通用", "Hyper键", "输入法切换"]),
+            (.system, "Bedienungshilfen", ["Allgemein", "Hyper-Tasten", "Eingabequelle wechseln"])
         ]
-        for (choice, permissionLabel, toolbarLabel) in samples {
+        for (choice, permissionLabel, toolbarLabels) in samples {
             let item = try XCTUnwrap(picker.itemArray.first { $0.representedObject as? String == choice.rawValue })
             picker.select(item)
             XCTAssertTrue(picker.sendAction(picker.action, to: picker.target))
             XCTAssertTrue(window.firstResponder === picker)
             XCTAssertEqual(window.toolbar?.selectedItemIdentifier, SettingsPage.general.itemID)
-            XCTAssertEqual(window.toolbar?.items.first?.label, toolbarLabel)
+            XCTAssertEqual(window.toolbar?.items.map(\.label), toolbarLabels)
+            XCTAssertEqual(window.toolbar?.visibleItems?.map(\.label), toolbarLabels)
             let labels = views(in: content).compactMap { ($0 as? NSTextField)?.stringValue }
             XCTAssertTrue(labels.contains(permissionLabel), "\(choice)")
             XCTAssertTrue(labels.contains(L10n.text("已授权")))
