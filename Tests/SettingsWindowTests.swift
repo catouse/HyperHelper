@@ -52,16 +52,14 @@ final class SettingsWindowTests: XCTestCase {
                         login: .notRegistered, loginError: nil, showMenuBarIcon: true)
         XCTAssertFalse(try XCTUnwrap(settings.window).isVisible)
 
-        content.layoutSubtreeIfNeeded()
-        let labels = descendants(of: content).compactMap { $0 as? NSTextField }
-        let headerPositions = try ["Hyper 组合键", "切换输入法", "通用"].map { title in
-            let header = try XCTUnwrap(labels.first { $0.stringValue == title && !$0.isHiddenOrHasHiddenAncestor })
-            return header.convert(header.bounds, to: nil).midY
-        }
-        XCTAssertGreaterThan(headerPositions[0], headerPositions[1])
-        XCTAssertGreaterThan(headerPositions[1], headerPositions[2])
-
+        let toolbar = try XCTUnwrap(settings.window?.toolbar)
+        XCTAssertEqual(toolbar.items.map(\.label), ["组合键", "输入法", "通用"])
+        XCTAssertEqual(toolbar.selectedItemIdentifier, SettingsPage.chords.itemID)
         let rightControl = try ruleSwitch(.rightControl, in: content)
+        let general = try XCTUnwrap(toolbar.items.last)
+        XCTAssertTrue(NSApp.sendAction(general.action!, to: general.target, from: general))
+        XCTAssertEqual(toolbar.selectedItemIdentifier, SettingsPage.general.itemID)
+        XCTAssertNil(rightControl.window)
         let switches = descendants(of: content).compactMap { $0 as? NSSwitch }
         let login = try XCTUnwrap(switches.first { $0.accessibilityLabel() == "登录时自动启动" })
         let menuBarIcon = try XCTUnwrap(switches.first { $0.accessibilityLabel() == "显示菜单栏图标" })
@@ -122,12 +120,12 @@ final class SettingsWindowTests: XCTestCase {
             XCTAssertEqual(disclosure.convert(disclosure.bounds, to: content).midY,
                            caps.convert(caps.bounds, to: content).midY, accuracy: 2)
         }
-        XCTAssertEqual(visibleRuleControls().count, 5)
+        XCTAssertEqual(visibleRuleControls().count, 3)
         XCTAssertFalse(disclosure.isAccessibilityExpanded())
         XCTAssertFalse(visibleText("切换大写锁定", in: content))
         let collapsedDistance = capsToTabDistance()
         disclosure.performClick(nil)
-        XCTAssertEqual(visibleRuleControls().count, 7)
+        XCTAssertEqual(visibleRuleControls().count, 5)
         XCTAssertTrue(disclosure.isAccessibilityExpanded())
         XCTAssertTrue(visibleText("切换大写锁定", in: content))
         XCTAssertGreaterThan(capsToTabDistance(), collapsedDistance + caps.bounds.height)
@@ -139,6 +137,7 @@ final class SettingsWindowTests: XCTestCase {
             requestedState = enabled
         }
         for rule in KeyRule.allCases {
+            settings.selectPage(ChordTrigger(rawValue: rule.rawValue) == nil ? .input : .chords)
             let control = try ruleSwitch(rule, in: content)
             XCTAssertFalse(try XCTUnwrap(control.accessibilityLabel()).isEmpty)
             XCTAssertEqual(control.state, rules.contains(rule) ? .on : .off)
@@ -148,6 +147,7 @@ final class SettingsWindowTests: XCTestCase {
             XCTAssertEqual(requestedState, !rules.contains(rule))
         }
 
+        settings.selectPage(.chords)
         let comma = try XCTUnwrap(descendants(of: content).compactMap { $0 as? NSSwitch }
             .first { $0.identifier?.rawValue == "capsBinding43" })
         let period = try XCTUnwrap(descendants(of: content).compactMap { $0 as? NSSwitch }
@@ -163,7 +163,7 @@ final class SettingsWindowTests: XCTestCase {
             XCTAssertEqual(period.state, .off)
         }
         disclosure.performClick(nil)
-        XCTAssertEqual(visibleRuleControls().count, 5)
+        XCTAssertEqual(visibleRuleControls().count, 3)
         XCTAssertEqual(capsToTabDistance(), collapsedDistance, accuracy: 1)
     }
 
@@ -210,6 +210,7 @@ final class SettingsWindowTests: XCTestCase {
     @MainActor
     func testCommandMenusKeepIndependentBindingsAndExplainUnavailableSources() throws {
         let settings = SettingsWindow()
+        settings.selectPage(.input)
         let content = try XCTUnwrap(settings.window?.contentView)
         let options = ["a", "b"].map { InputSourceOption(id: $0, name: "同名键盘", languages: ["en"]) }
         settings.renderInputSources(options, leftID: "missing", rightID: "b")
@@ -246,6 +247,7 @@ final class SettingsWindowTests: XCTestCase {
     @MainActor
     func testInputSourceRowsKeepTheirSwitchesAlignedForShortAndLongNames() throws {
         let settings = SettingsWindow()
+        settings.selectPage(.input)
         let window = try XCTUnwrap(settings.window)
         let content = try XCTUnwrap(window.contentView)
         let scroll = try XCTUnwrap(([content] + descendants(of: content)).compactMap { $0 as? NSScrollView }.first)
@@ -261,7 +263,7 @@ final class SettingsWindowTests: XCTestCase {
             settings.renderInputSources([source], leftID: source.id, rightID: source.id)
             window.setContentSize(NSSize(width: width, height: 360))
             content.layoutSubtreeIfNeeded()
-            let reference = try ruleSwitch(.caps, in: content)
+            let reference = try ruleSwitch(.leftCommand, in: content)
             let trailing = reference.convert(reference.bounds, to: document).maxX
             let switches = descendants(of: document).compactMap { $0 as? NSSwitch }.filter { !$0.isHiddenOrHasHiddenAncestor }
             for control in switches {
@@ -284,16 +286,13 @@ final class SettingsWindowTests: XCTestCase {
     @MainActor
     func testOverflowKeepsControlsReachableInBothAppearances() throws {
         let settings = SettingsWindow()
+        settings.selectPage(.general)
         let window = try XCTUnwrap(settings.window)
         let content = try XCTUnwrap(window.contentView)
         let scroll = try XCTUnwrap(([content] + descendants(of: content)).compactMap { $0 as? NSScrollView }.first)
         scroll.scrollerStyle = .legacy
         let document = try XCTUnwrap(scroll.documentView)
-        let longName = String(repeating: "扩展输入源名称", count: 24)
-        let source = InputSourceOption(id: "long", name: longName, languages: ["zh"])
         let error = String(repeating: "登录时自动启动暂不可用。", count: 160)
-        settings.renderInputSources([source], leftID: source.id, rightID: source.id)
-        try capsDisclosure(in: content).performClick(nil)
 
         func renderNormally() {
             settings.render(rules: Set(KeyRule.allCases), paused: false, issue: nil, needsAccess: false,
@@ -309,11 +308,6 @@ final class SettingsWindowTests: XCTestCase {
             window.setContentSize(NSSize(width: content.bounds.width, height: 400))
             content.layoutSubtreeIfNeeded()
             XCTAssertGreaterThan(document.bounds.height, scroll.contentSize.height)
-            let popups = descendants(of: document).compactMap { $0 as? NSPopUpButton }
-                .filter { $0.accessibilityLabel()?.hasSuffix("输入源") == true }
-            XCTAssertEqual(popups.count, 2)
-            for popup in popups { XCTAssertEqual(popup.titleOfSelectedItem, longName) }
-
             let controls = descendants(of: document).filter { ($0 is NSButton || $0 is NSSwitch) && !$0.isHiddenOrHasHiddenAncestor }
             for control in controls {
                 let rect = control.convert(control.bounds, to: document)

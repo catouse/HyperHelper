@@ -30,11 +30,7 @@ private extension KeyRule {
     }
 }
 
-private final class SettingsDocumentView: NSView {
-    override var isFlipped: Bool { true }
-}
-
-final class SettingsWindow: NSWindowController, NSWindowDelegate {
+final class SettingsWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegate {
     var onRuleChange: ((KeyRule, Bool) -> Void)?
     var onMenuBarIconChange: ((Bool) -> Void)?
     var onTogglePause: (() -> Void)?
@@ -47,8 +43,17 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
     var onInputSourceChange: ((KeyRule, String) -> Void)?
 
     private let scrollView = NSScrollView()
-    private let settingsDocument = SettingsDocumentView()
-    private let body = NSStackView()
+    private let chordsPane = SettingsPane()
+    private let inputPane = SettingsPane()
+    private let generalPane = SettingsPane()
+    private(set) var selectedPage = SettingsPage.chords
+    private var currentPane: SettingsPane {
+        switch selectedPage {
+        case .chords: chordsPane
+        case .input: inputPane
+        case .general: generalPane
+        }
+    }
     private let capsOptions = NSStackView()
     private let bindingsView = CapsBindingsView()
     private var trialPartner = CapsTrialPartner.j
@@ -81,7 +86,7 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
     private let loginApprovalButton = NSButton(title: "在系统设置中允许登录时启动…", target: nil, action: nil)
 
     init() {
-        let size = NSSize(width: 496, height: 490)
+        let size = NSSize(width: 520, height: 320)
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size),
                               styleMask: [.titled, .closable, .miniaturizable],
                               backing: .buffered, defer: false)
@@ -91,28 +96,26 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
         window.delegate = self
         window.autorecalculatesKeyViewLoop = true
 
-        scrollView.frame.size = size
+        let toolbar = NSToolbar(identifier: "HyperHelperSettings")
+        toolbar.delegate = self
+        toolbar.displayMode = .iconAndLabel
+        window.toolbarStyle = .preference
+        window.toolbar = toolbar
+
         scrollView.hasVerticalScroller = true
         scrollView.autohidesScrollers = true
         scrollView.drawsBackground = false
-        window.contentView = scrollView
-        settingsDocument.translatesAutoresizingMaskIntoConstraints = false
-        scrollView.documentView = settingsDocument
-        body.orientation = .vertical
-        body.alignment = .leading
-        body.spacing = 5
-        body.translatesAutoresizingMaskIntoConstraints = false
-        settingsDocument.addSubview(body)
-        let clip = scrollView.contentView
-        NSLayoutConstraint.activate([
-            settingsDocument.leadingAnchor.constraint(equalTo: clip.leadingAnchor),
-            settingsDocument.topAnchor.constraint(equalTo: clip.topAnchor),
-            settingsDocument.widthAnchor.constraint(equalTo: clip.widthAnchor),
-            body.bottomAnchor.constraint(equalTo: settingsDocument.bottomAnchor, constant: -20),
-            body.leadingAnchor.constraint(equalTo: settingsDocument.leadingAnchor, constant: 26),
-            body.trailingAnchor.constraint(equalTo: settingsDocument.trailingAnchor, constant: -26),
-            body.topAnchor.constraint(equalTo: settingsDocument.topAnchor, constant: 18)
-        ])
+        let content = NSStackView(views: [statusRow, scrollView])
+        content.orientation = .vertical
+        content.alignment = .leading
+        content.spacing = 0
+        content.frame.size = size
+        statusRow.edgeInsets = NSEdgeInsets(top: 14, left: 28, bottom: 0, right: 28)
+        statusRow.widthAnchor.constraint(equalTo: content.widthAnchor).isActive = true
+        statusRow.setHuggingPriority(.required, for: .vertical)
+        statusRow.isHidden = true
+        scrollView.widthAnchor.constraint(equalTo: content.widthAnchor).isActive = true
+        window.contentView = content
 
         accessButton.target = self
         accessButton.action = #selector(requestAccess)
@@ -128,9 +131,60 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
         statusRow.alignment = .centerY
         statusRow.spacing = 12
         statusLabel.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        addRow(statusRow)
-        body.setCustomSpacing(14, after: statusRow)
+        buildChords()
+        buildInput()
+        buildGeneral()
+        selectPage(.chords)
+        window.center()
+    }
 
+    func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+        SettingsPage.allCases.map(\.itemID)
+    }
+
+    func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+        toolbarAllowedItemIdentifiers(toolbar)
+    }
+
+    func toolbarSelectableItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+        toolbarAllowedItemIdentifiers(toolbar)
+    }
+
+    func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier id: NSToolbarItem.Identifier,
+                 willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? {
+        guard let page = SettingsPage(rawValue: id.rawValue) else { return nil }
+        let item = NSToolbarItem(itemIdentifier: id)
+        item.label = page.title
+        item.image = NSImage(systemSymbolName: page.symbol, accessibilityDescription: nil)
+        item.target = self
+        item.action = #selector(changePage(_:))
+        return item
+    }
+
+    @objc private func changePage(_ item: NSToolbarItem) {
+        if let page = SettingsPage(rawValue: item.itemIdentifier.rawValue) { selectPage(page) }
+    }
+
+    func selectPage(_ page: SettingsPage) {
+        guard page != selectedPage || scrollView.documentView == nil else { return }
+        currentPane.scrollOrigin = scrollView.documentVisibleRect.origin
+        selectedPage = page
+        window?.toolbar?.selectedItemIdentifier = page.itemID
+        let pane = currentPane
+        scrollView.documentView = pane
+        let clip = scrollView.contentView
+        NSLayoutConstraint.activate([
+            pane.leadingAnchor.constraint(equalTo: clip.leadingAnchor),
+            pane.topAnchor.constraint(equalTo: clip.topAnchor),
+            pane.widthAnchor.constraint(equalTo: clip.widthAnchor)
+        ])
+        window?.recalculateKeyViewLoop()
+        resizeToFit()
+        clip.scroll(to: pane.scrollOrigin)
+        scrollView.reflectScrolledClipView(clip)
+    }
+
+    private func buildChords() {
         addSection("Hyper 组合键", action: bindingsView.addButton, hint: "按住触发键，在半秒内按下另一个键。")
         capsDisclosure.isBordered = false
         capsDisclosure.imagePosition = .imageLeading
@@ -144,12 +198,12 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
         testButton.setAccessibilityLabel("试按 Caps 组合键")
         let capsRow = ruleRow(.caps)
         capsRow.insertArrangedSubview(testButton, at: 2)
-        addRow(capsRow)
-        addHint(testHint)
-        addHint(restoreHint)
+        chordsPane.addRow(capsRow)
+        addHint(testHint, to: chordsPane)
+        addHint(restoreHint, to: chordsPane)
         retryButton.target = self
         retryButton.action = #selector(retryCapsMapping)
-        body.addArrangedSubview(retryButton)
+        chordsPane.body.addArrangedSubview(retryButton)
 
         capsOptions.orientation = .vertical
         capsOptions.alignment = .leading
@@ -168,12 +222,14 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
         styleHint(capsHint)
         capsOptions.addArrangedSubview(capsHint)
         capsHint.trailingAnchor.constraint(equalTo: capsOptions.trailingAnchor).isActive = true
-        addRow(capsOptions)
+        chordsPane.addRow(capsOptions)
         setCapsOptionsExpanded(false)
-        addRow(ruleRow(.tab))
-        addRow(ruleRow(.rightControl))
+        chordsPane.addRow(ruleRow(.tab))
+        chordsPane.addRow(ruleRow(.rightControl))
 
-        addSection("切换输入法", separated: true)
+    }
+
+    private func buildInput() {
         for rule in [KeyRule.leftCommand, .rightCommand] {
             let row = ruleRow(rule)
             let popup = NSPopUpButton(frame: .zero, pullsDown: false)
@@ -185,68 +241,52 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
             sourceMenus[rule] = popup
             row.insertArrangedSubview(popup, at: 1)
             popup.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-            addRow(row)
-            if let chordMenu = chordMenus[.caps] {
-                popup.leadingAnchor.constraint(equalTo: chordMenu.leadingAnchor).isActive = true
-            }
+            inputPane.addRow(row)
+            popup.leadingAnchor.constraint(equalTo: row.leadingAnchor, constant: 120).isActive = true
         }
-        addHint(sourceHint)
+        addHint(sourceHint, to: inputPane)
 
-        addSection("通用", separated: true)
+    }
+
+    private func buildGeneral() {
         menuBarSwitch.target = self
         menuBarSwitch.action = #selector(toggleMenuBarIcon)
         menuBarSwitch.setAccessibilityHelp("隐藏后，再次打开 HyperHelper 即可进入设置。")
-        addRow(switchRow(title: "显示菜单栏图标", control: menuBarSwitch))
-        addHint(menuBarHint)
+        generalPane.addRow(switchRow(title: "显示菜单栏图标", control: menuBarSwitch))
+        addHint(menuBarHint, to: generalPane)
         pauseButton.target = self
         pauseButton.action = #selector(togglePause)
         backgroundActions.addArrangedSubview(pauseButton)
         backgroundActions.addArrangedSubview(NSButton(title: "退出 HyperHelper", target: NSApp,
                                                      action: #selector(NSApplication.terminate(_:))))
-        body.addArrangedSubview(backgroundActions)
+        generalPane.body.addArrangedSubview(backgroundActions)
         loginSwitch.target = self
         loginSwitch.action = #selector(toggleLogin)
-        addRow(switchRow(title: "登录时自动启动", control: loginSwitch))
+        generalPane.addRow(switchRow(title: "登录时自动启动", control: loginSwitch))
         loginApprovalButton.target = self
         loginApprovalButton.action = #selector(openLoginSettings)
-        body.addArrangedSubview(loginApprovalButton)
-        addHint(loginErrorLabel)
-        window.center()
+        generalPane.body.addArrangedSubview(loginApprovalButton)
+        addHint(loginErrorLabel, to: generalPane)
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
-    private func addRow(_ view: NSView) {
-        body.addArrangedSubview(view)
-        view.widthAnchor.constraint(equalTo: body.widthAnchor).isActive = true
-    }
-
-    private func addSection(_ title: String, action: NSButton? = nil, hint: String? = nil, separated: Bool = false) {
-        if separated {
-            let separator = NSStackView()
-            separator.orientation = .vertical
-            separator.edgeInsets = NSEdgeInsets(top: 7, left: 0, bottom: 7, right: 0)
-            let line = NSBox()
-            line.boxType = .separator
-            separator.addArrangedSubview(line)
-            addRow(separator)
-            line.widthAnchor.constraint(equalTo: separator.widthAnchor).isActive = true
-        }
+    private func addSection(_ title: String, action: NSButton?, hint: String?) {
         let heading = NSTextField(labelWithString: title)
         heading.font = .systemFont(ofSize: 15, weight: .semibold)
         heading.setAccessibilityRole(NSAccessibility.Role(rawValue: "AXHeading"))
         if let action {
             let row = NSStackView(views: [heading, NSView(), action])
             row.alignment = .centerY
-            addRow(row)
+            chordsPane.addRow(row)
         } else {
-            addRow(heading)
+            chordsPane.addRow(heading)
         }
         if let hint {
             let label = NSTextField(wrappingLabelWithString: hint)
             styleHint(label)
-            addRow(label)
+            chordsPane.addRow(label)
         }
     }
 
@@ -255,10 +295,10 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
         label.textColor = .secondaryLabelColor
     }
 
-    private func addHint(_ label: NSTextField) {
+    private func addHint(_ label: NSTextField, to pane: SettingsPane) {
         styleHint(label)
         label.isHidden = true
-        addRow(label)
+        pane.addRow(label)
     }
 
     private func shortcutMapping(_ rule: KeyRule, trigger: ChordTrigger) -> NSStackView {
@@ -439,8 +479,9 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
 
     private func resizeToFit() {
         guard let window else { return }
-        scrollView.layoutSubtreeIfNeeded()
-        let contentHeight = ceil(settingsDocument.frame.height)
+        window.contentView?.layoutSubtreeIfNeeded()
+        let statusHeight = statusRow.isHidden ? 0 : statusRow.fittingSize.height
+        let contentHeight = ceil(currentPane.frame.height + statusHeight)
 
         let visibleFrame = (window.screen ?? NSScreen.main)?.visibleFrame
         var frame = window.frame
@@ -453,6 +494,7 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
             frame.origin.y = max(visibleFrame.minY, min(frame.minY, visibleFrame.maxY - height))
         }
         if frame != window.frame { window.setFrame(frame, display: true) }
+        window.contentView?.layoutSubtreeIfNeeded()
     }
 
     func windowDidChangeScreen(_ notification: Notification) { resizeToFit() }
