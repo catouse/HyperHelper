@@ -5,21 +5,22 @@ import ServiceManagement
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let service = KeyboardService()
     private let preferences = RulePreferences()
-    private var issue: String?
-    private var loginError: String?
+    private var loginError: Error?
     private var statusItem: NSStatusItem?
     private let statusLine = NSMenuItem()
     private let statusSeparator = NSMenuItem.separator()
+    private let settingsItem = NSMenuItem(title: "", action: #selector(openSettings), keyEquivalent: ",")
+    private let quitItem = NSMenuItem(title: "", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
     private let pauseItem = NSMenuItem()
     private let retryItem = NSMenuItem(title: "", action: #selector(retryCapsMapping), keyEquivalent: "")
     private var settings: SettingsWindow?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        L10n.load()
+        NotificationCenter.default.addObserver(self, selector: #selector(systemLanguageDidChange(_:)),
+                                               name: NSLocale.currentLocaleDidChangeNotification, object: nil)
         buildMenu()
-        service.onStatusChange = { [weak self] issue in
-            self?.issue = issue
-            self?.render()
-        }
+        service.onStatusChange = { [weak self] in self?.render() }
         service.onInputSourcesChange = { [weak self] in self?.renderInputSources() }
         service.onTestChord = { [weak self] in self?.settings?.didRecognizeTestChord() }
         applyRules()
@@ -74,9 +75,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         pauseItem.target = self
         pauseItem.action = #selector(togglePause)
         menu.addItem(pauseItem)
-        menu.addItem(withTitle: "设置…", action: #selector(openSettings), keyEquivalent: ",").target = self
+        settingsItem.target = self
+        menu.addItem(settingsItem)
         menu.addItem(.separator())
-        menu.addItem(withTitle: "退出 HyperHelper", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q").target = NSApp
+        quitItem.target = NSApp
+        menu.addItem(quitItem)
+        updateMenuLanguage()
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         item.isVisible = preferences.showMenuBarIcon
         item.menu = menu
@@ -109,6 +113,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                                      rightID: sources.targetID(for: .rightCommand))
     }
 
+    private func updateMenuLanguage() {
+        settingsItem.title = L10n.text("设置…")
+        quitItem.title = L10n.text("退出 HyperHelper")
+    }
+
+    @objc private func systemLanguageDidChange(_ notification: Notification) {
+        guard L10n.language == .system else { return }
+        let previous = L10n.resolvedLanguage
+        L10n.load()
+        if previous != L10n.resolvedLanguage { refreshLanguage() }
+    }
+
+    private func refreshLanguage() {
+        updateMenuLanguage()
+        settings?.relocalize()
+        renderInputSources()
+        render()
+    }
+
     @objc private func openSettings() {
         presentSettings()
     }
@@ -116,6 +139,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func presentSettings(page: SettingsPage? = nil) {
         if settings == nil {
             let window = SettingsWindow()
+            window.onLanguageChange = { [weak self] language in
+                L10n.select(language)
+                self?.refreshLanguage()
+            }
             window.onTryKeysChange = { [weak self] in self?.service.setTestingChord($0) }
             window.onRetry = { [weak self] in self?.retryCapsMapping() }
             window.onInputSourceChange = { [weak self] rule, id in
@@ -167,7 +194,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 try SMAppService.mainApp.unregister()
             }
         } catch {
-            loginError = "无法更新登录项。\(error.localizedDescription)"
+            loginError = error
         }
         render()
     }
@@ -177,18 +204,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let paused = preferences.paused
         let hasAccess = AXIsProcessTrusted()
         let rulesNeedAccess = !paused && !rules.isEmpty && !hasAccess
-        let settingsIssue = service.restorationIssue ?? (rulesNeedAccess ? nil : issue)
-        let problem = settingsIssue ?? (rulesNeedAccess ? "需要辅助功能权限" : nil)
+        let settingsIssue = rulesNeedAccess ? service.restorationIssue : service.statusIssue
+        let problem = settingsIssue ?? (rulesNeedAccess ? L10n.text("需要辅助功能权限") : nil)
         let state: String
         let image: NSImage?
         if let problem {
             state = problem
             image = NSImage(systemSymbolName: "exclamationmark.triangle", accessibilityDescription: state)
         } else if paused || rules.isEmpty {
-            state = paused ? "已暂停" : "当前没有可生效的规则"
+            state = paused ? L10n.text("已暂停") : L10n.text("当前没有可生效的规则")
             image = NSImage(systemSymbolName: "pause.circle", accessibilityDescription: state)
         } else {
-            state = "已启用"
+            state = L10n.text("已启用")
             image = NSImage(named: "StatusIcon")
         }
         let description = "HyperHelper · \(state)"
@@ -198,16 +225,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             button.toolTip = description
             button.setAccessibilityLabel(description)
         }
-        pauseItem.title = paused ? "恢复全部规则" : "暂停全部规则"
+        pauseItem.title = paused ? L10n.text("恢复全部规则") : L10n.text("暂停全部规则")
         statusLine.title = state
         let recovery = service.capsRecoveryAction
-        retryItem.title = recovery?.rawValue ?? ""
+        retryItem.title = recovery?.title ?? ""
         retryItem.isHidden = recovery == nil
         statusLine.isHidden = problem == nil && (paused || !rules.isEmpty)
         statusSeparator.isHidden = statusLine.isHidden
         let defaults = UserDefaults.standard
-        settings?.render(rules: preferences.rules, paused: paused, issue: settingsIssue,
-                         needsAccess: !hasAccess, login: SMAppService.mainApp.status, loginError: loginError,
+        let loginMessage = loginError.map { L10n.format("无法更新登录项。%@", $0.localizedDescription) }
+        settings?.render(rules: rules, paused: paused, issue: settingsIssue,
+                         needsAccess: !hasAccess, login: SMAppService.mainApp.status, loginError: loginMessage,
                          showMenuBarIcon: preferences.showMenuBarIcon, canTryKeys: service.canTestChord,
                          recovery: recovery, configuration: preferences.configuration,
                          capsBindings: preferences.capsBindings)

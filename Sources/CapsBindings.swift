@@ -25,7 +25,7 @@ enum CapsAction: String, Codable, CaseIterable {
         }
     }
 
-    var title: String { key.title }
+    var title: String { L10n.text(key.title) }
     var keyCode: UInt16? { key.code.map(UInt16.init) }
 }
 
@@ -75,7 +75,7 @@ enum CapsTrialPartner {
     case j, space
 
     var code: UInt16 { self == .j ? UInt16(kVK_ANSI_J) : UInt16(kVK_Space) }
-    var title: String { self == .j ? "J" : "空格" }
+    var title: String { self == .j ? "J" : L10n.text("空格") }
 
     static func preferred(for bindings: [CapsBinding]) -> Self {
         bindings.contains { $0.source == Self.j.code && $0.enabled } ? .space : .j

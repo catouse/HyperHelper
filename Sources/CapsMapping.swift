@@ -54,12 +54,29 @@ enum CapsProxy {
 enum CapsRecoveryAction: String {
     case repair = "修复 Caps 映射"
     case restore = "重试恢复 Caps Lock"
+
+    var title: String { L10n.text(rawValue) }
 }
 
 /// Main-run-loop only. The tap must be installed before enabling Caps translation.
 final class CapsMapping {
+    private enum Problem: Equatable {
+        case message(String)
+        case device(String, name: String?)
+
+        var localized: String {
+            switch self {
+            case .message(let key): L10n.text(key)
+            case .device(let key, let name): L10n.format(key, name ?? L10n.text("键盘"))
+            }
+        }
+    }
+
     private(set) var proxyKeyCode: UInt16?
-    private(set) var issue: String?
+    private var problems: [Problem] = []
+    var issue: String? {
+        problems.isEmpty ? nil : problems.map(\.localized).joined(separator: L10n.text("；"))
+    }
     private(set) var recoveryAction: CapsRecoveryAction?
     var restorationIssue: String? { recoveryAction == .restore ? issue : nil }
     var onChange: (() -> Void)?
@@ -71,7 +88,7 @@ final class CapsMapping {
     private var knownIDs = Set<String>()
     private var awaitingIDs = Set<String>()
     private var pendingRefresh: DispatchWorkItem?
-    private var notificationIssue: String?
+    private var notificationIssue: Problem?
     private var client: IOHIDEventSystemClient?
     private static let property = kIOHIDUserKeyUsageMapKey as CFString
     // A registry ID is unique for this boot. Never claim a mapping from a later boot.
@@ -127,28 +144,27 @@ final class CapsMapping {
         notificationIssue = nil
         defer { client = nil }
         guard !owned.isEmpty else {
-            setStatus(key: nil, issue: nil)
+            setStatus(key: nil, problems: [])
             return
         }
         guard let devices = keyboards() else {
-            setStatus(key: nil, issue: "无法读取键盘列表以恢复 Caps Lock", recovery: .restore)
+            setStatus(key: nil, problems: [.message("无法读取键盘列表以恢复 Caps Lock")], recovery: .restore)
             return
         }
-        var problems: [String] = []
+        var problems: [Problem] = []
         for (id, usage) in owned {
             if let keyboard = devices.first(where: { $0.id == id }) {
                 guard CapsProxy.restore(usage.uint64Value, from: keyboard.mappings(), write: keyboard.write) else {
-                    problems.append("未能恢复“\(keyboard.name)”的 Caps Lock")
+                    problems.append(.device("未能恢复“%@”的 Caps Lock", name: keyboard.name))
                     continue
                 }
             } else if !Self.wasRemoved(id) {
-                problems.append("暂时无法访问键盘以恢复 Caps Lock")
+                problems.append(.message("暂时无法访问键盘以恢复 Caps Lock"))
                 continue
             }
             remember(nil, for: id)
         }
-        setStatus(key: nil, issue: problems.isEmpty ? nil : problems.joined(separator: "；"),
-                  recovery: problems.isEmpty ? nil : .restore)
+        setStatus(key: nil, problems: problems, recovery: problems.isEmpty ? nil : .restore)
     }
 
     private static func wasRemoved(_ id: String) -> Bool {
@@ -167,7 +183,7 @@ final class CapsMapping {
     private struct Keyboard {
         let id: String
         let service: IOHIDServiceClient
-        let name: String
+        let name: String?
 
         func mappings() -> CapsProxy.Pairs? {
             guard let property = IOHIDServiceClientCopyProperty(service, CapsMapping.property) else { return [] }
@@ -191,7 +207,7 @@ final class CapsMapping {
                   let transport = IOHIDServiceClientCopyProperty(service, kIOHIDTransportKey as CFString) as? String,
                   !transport.isEmpty, transport.caseInsensitiveCompare("Virtual") != .orderedSame,
                   let id = IOHIDServiceClientGetRegistryID(service) as? NSNumber else { return nil }
-            let name = IOHIDServiceClientCopyProperty(service, kIOHIDProductKey as CFString) as? String ?? "键盘"
+            let name = IOHIDServiceClientCopyProperty(service, kIOHIDProductKey as CFString) as? String
             return Keyboard(id: id.stringValue, service: service, name: name)
         }
     }
@@ -208,7 +224,7 @@ final class CapsMapping {
 
     private func refresh(reconnect: Bool) {
         let devices = keyboards(reconnect: reconnect) ?? []
-        var problems: [String] = []
+        var problems: [Problem] = []
         var recovery: CapsRecoveryAction?
         let remaining = devices.flatMap { keyboard -> CapsProxy.Pairs in
             CapsProxy.removingOwned(owned[keyboard.id]?.uint64Value, from: keyboard.mappings() ?? [])
@@ -226,7 +242,7 @@ final class CapsMapping {
 
         for keyboard in devices {
             guard let current = keyboard.mappings() else {
-                problems.append("无法读取“\(keyboard.name)”的按键映射")
+                problems.append(.device("无法读取“%@”的按键映射", name: keyboard.name))
                 recovery = .repair
                 continue
             }
@@ -234,7 +250,7 @@ final class CapsMapping {
             var updated = CapsProxy.removingOwned(previous, from: current)
             let conflict = CapsProxy.hasCaps(updated)
             let next = conflict ? nil : proxy?.usage
-            if conflict { problems.append("“\(keyboard.name)”已设置 Caps 映射") }
+            if conflict { problems.append(.device("“%@”已设置 Caps 映射", name: keyboard.name)) }
             if let next { updated.append(CapsProxy.pair(next)) }
             if !(current as NSArray).isEqual(to: updated) {
                 // Record ownership first, so an interrupted process can undo its own write.
@@ -247,7 +263,7 @@ final class CapsMapping {
                     } else if previous == nil {
                         remember(nil, for: keyboard.id)
                     }
-                    problems.append("无法更新“\(keyboard.name)”的 Caps 映射")
+                    problems.append(.device("无法更新“%@”的 Caps 映射", name: keyboard.name))
                     recovery = .repair
                     continue
                 }
@@ -257,26 +273,25 @@ final class CapsMapping {
         }
 
         if devices.isEmpty {
-            problems.append("未找到可映射的实体键盘，请确认 Karabiner 已停用")
+            problems.append(.message("未找到可映射的实体键盘，请确认 Karabiner 已停用"))
             recovery = .repair
         }
-        if proxy == nil { problems.append("没有可用的 F18–F20 代理键") }
+        if proxy == nil { problems.append(.message("没有可用的 F18–F20 代理键")) }
         if let notificationIssue { problems.append(notificationIssue) }
-        setStatus(key: installed ? proxy?.key : nil, issue: problems.isEmpty ? nil : problems.joined(separator: "；"),
-                  recovery: recovery)
+        setStatus(key: installed ? proxy?.key : nil, problems: problems, recovery: recovery)
     }
 
-    private func setStatus(key: UInt16?, issue newIssue: String?, recovery: CapsRecoveryAction? = nil) {
-        guard proxyKeyCode != key || issue != newIssue || recoveryAction != recovery else { return }
+    private func setStatus(key: UInt16?, problems: [Problem], recovery: CapsRecoveryAction? = nil) {
+        guard proxyKeyCode != key || self.problems != problems || recoveryAction != recovery else { return }
         proxyKeyCode = key
-        issue = newIssue
+        self.problems = problems
         recoveryAction = recovery
         onChange?()
     }
 
     private func beginNotifications() {
         guard let port = IONotificationPortCreate(kIOMainPortDefault) else {
-            notificationIssue = "无法监测键盘连接变化"
+            notificationIssue = .message("无法监测键盘连接变化")
             return
         }
         self.port = port
@@ -293,7 +308,7 @@ final class CapsMapping {
                 owner.servicesChanged(ids: CapsMapping.drain(iterator, physicalOnly: !removed), removed: removed)
             }, context, &iterator)
             guard result == KERN_SUCCESS else {
-                notificationIssue = "无法监测键盘连接变化"
+                notificationIssue = .message("无法监测键盘连接变化")
                 continue
             }
             iterators[event] = iterator
@@ -349,12 +364,12 @@ final class CapsMapping {
         let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching(kIOHIDSystemClass))
         var connection: io_connect_t = 0
         guard service != 0 else {
-            setStatus(key: proxyKeyCode, issue: "无法连接系统大写锁定")
+            setStatus(key: proxyKeyCode, problems: [.message("无法连接系统大写锁定")])
             return
         }
         defer { IOObjectRelease(service) }
         guard IOServiceOpen(service, mach_task_self_, UInt32(kIOHIDParamConnectType), &connection) == KERN_SUCCESS else {
-            setStatus(key: proxyKeyCode, issue: "无法访问系统大写锁定")
+            setStatus(key: proxyKeyCode, problems: [.message("无法访问系统大写锁定")])
             return
         }
         defer { IOServiceClose(connection) }
@@ -362,7 +377,7 @@ final class CapsMapping {
         let selector = Int32(kIOHIDCapsLockState)
         guard IOHIDGetModifierLockState(connection, selector, &locked) == KERN_SUCCESS,
               IOHIDSetModifierLockState(connection, selector, !locked) == KERN_SUCCESS else {
-            setStatus(key: proxyKeyCode, issue: "无法切换系统大写锁定")
+            setStatus(key: proxyKeyCode, problems: [.message("无法切换系统大写锁定")])
             return
         }
     }

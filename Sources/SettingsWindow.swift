@@ -2,7 +2,7 @@ import AppKit
 import ServiceManagement
 
 private extension KeyRule {
-    var title: String {
+    var titleKey: String {
         switch self {
         case .caps:         return "Caps Lock"
         case .tab:          return "Tab"
@@ -12,15 +12,19 @@ private extension KeyRule {
         }
     }
 
+    var title: String { L10n.text(titleKey) }
+
     var accessibilityTitle: String {
         switch self {
-        case .caps, .tab, .rightControl: return "启用\(title)组合键"
-        case .leftCommand:  return "短按左 Command 切换输入法"
-        case .rightCommand: return "短按右 Command 切换输入法"
+        case .caps, .tab, .rightControl: return L10n.format("启用%@组合键", title)
+        case .leftCommand:  return L10n.text("短按左 Command 切换输入法")
+        case .rightCommand: return L10n.text("短按右 Command 切换输入法")
         }
     }
 
-    var help: String? {
+    var help: String? { helpKey.map(L10n.text) }
+
+    var helpKey: String? {
         switch self {
         case .caps: return "单独按满半秒切换大写锁定；如果在一秒内松开，还会发送 ⌃空格。"
         case .tab: return "单独使用时保留 Tab 和长按重复。"
@@ -31,6 +35,7 @@ private extension KeyRule {
 }
 
 final class SettingsWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegate {
+    var onLanguageChange: ((AppLanguage) -> Void)?
     var onRuleChange: ((KeyRule, Bool) -> Void)?
     var onMenuBarIconChange: ((Bool) -> Void)?
     var onTogglePause: (() -> Void)?
@@ -57,29 +62,32 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSToolbarDeleg
     private let capsOptions = NSStackView()
     private let bindingsView = CapsBindingsView()
     private var trialPartner = CapsTrialPartner.j
-    private let capsDisclosure = NSButton(title: "Caps 专属组合", target: nil, action: nil)
+    private let capsDisclosure = NSButton(title: "", target: nil, action: nil)
     private let sourceHint = NSTextField(wrappingLabelWithString: "")
     private var missingSources = Set<KeyRule>()
     private var hasSourceOptions = false
-    private let menuBarHint = NSTextField(wrappingLabelWithString: "再次打开 HyperHelper 即可返回设置。")
+    private let languageMenu = NSPopUpButton(frame: .zero, pullsDown: false)
+    private var captions: [(NSTextField, String)] = []
+    private let menuBarHint = NSTextField(wrappingLabelWithString: "")
+    private let quitButton = NSButton(title: "", target: NSApp, action: #selector(NSApplication.terminate(_:)))
     private var switches: [KeyRule: NSSwitch] = [:]
     private var configuration = RuleConfiguration()
     private var chordMenus: [ChordTrigger: NSPopUpButton] = [:]
     private var sourceMenus: [KeyRule: NSPopUpButton] = [:]
-    private let loginCheckbox = NSButton(checkboxWithTitle: "登录时自动启动", target: nil, action: nil)
-    private let menuBarCheckbox = NSButton(checkboxWithTitle: "显示菜单栏图标", target: nil, action: nil)
+    private let loginCheckbox = NSButton(checkboxWithTitle: "", target: nil, action: nil)
+    private let menuBarCheckbox = NSButton(checkboxWithTitle: "", target: nil, action: nil)
     private let backgroundActions = NSStackView()
-    private let pauseButton = NSButton(title: "暂停全部规则", target: nil, action: nil)
+    private let pauseButton = NSButton(title: "", target: nil, action: nil)
     private let statusRow = NSStackView()
     private let statusLabel = NSTextField(wrappingLabelWithString: "")
     private let statusButton = NSButton(title: "", target: nil, action: nil)
-    private let testButton = NSButton(title: "试键", target: nil, action: nil)
+    private let testButton = NSButton(title: "", target: nil, action: nil)
     private let testHint = NSTextField(wrappingLabelWithString: "")
     private var waitingForTest = false
     private let accessLabel = NSTextField(labelWithString: "")
-    private let accessButton = NSButton(title: "前往辅助功能设置…", target: nil, action: nil)
+    private let accessButton = NSButton(title: "", target: nil, action: nil)
     private let loginErrorLabel = NSTextField(wrappingLabelWithString: "")
-    private let loginApprovalButton = NSButton(title: "在系统设置中允许登录时启动…", target: nil, action: nil)
+    private let loginApprovalButton = NSButton(title: "", target: nil, action: nil)
 
     init() {
         let size = NSSize(width: 520, height: 320)
@@ -87,7 +95,6 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSToolbarDeleg
                               styleMask: [.titled, .closable, .miniaturizable],
                               backing: .buffered, defer: false)
         super.init(window: window)
-        window.title = "HyperHelper 设置"
         window.isReleasedWhenClosed = false
         window.delegate = self
         window.autorecalculatesKeyViewLoop = true
@@ -123,6 +130,7 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSToolbarDeleg
         buildChords()
         buildInput()
         buildGeneral()
+        relocalize()
         selectPage(.chords)
         window.center()
     }
@@ -182,10 +190,8 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSToolbarDeleg
         capsDisclosure.target = self
         capsDisclosure.action = #selector(toggleCapsOptions)
         capsDisclosure.setAccessibilityRole(.disclosureTriangle)
-        capsDisclosure.setAccessibilityLabel("Caps 专属组合")
         testButton.target = self
         testButton.action = #selector(toggleKeyTest)
-        testButton.setAccessibilityLabel("试按 Caps 组合键")
         for rule in [KeyRule.caps, .tab, .rightControl] {
             guard let trigger = ChordTrigger(rawValue: rule.rawValue) else { continue }
             let row = ruleRow(rule, leading: [shortcutMapping(rule, trigger: trigger), NSView()])
@@ -195,7 +201,8 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSToolbarDeleg
                 addHint(testHint, to: chordsPane)
             }
         }
-        let gestureHint = NSTextField(wrappingLabelWithString: "按住触发键，在半秒内按下另一个键。")
+        let gestureHint = NSTextField(wrappingLabelWithString: "")
+        captions.append((gestureHint, "按住触发键，在半秒内按下另一个键。"))
         styleHint(gestureHint)
         chordsPane.addRow(gestureHint)
         chordsPane.body.setCustomSpacing(16, after: gestureHint)
@@ -221,7 +228,8 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSToolbarDeleg
         }
         capsOptions.addArrangedSubview(bindingsView)
         bindingsView.trailingAnchor.constraint(equalTo: capsOptions.trailingAnchor).isActive = true
-        let capsHint = NSTextField(wrappingLabelWithString: KeyRule.caps.help ?? "")
+        let capsHint = NSTextField(wrappingLabelWithString: "")
+        if let key = KeyRule.caps.helpKey { captions.append((capsHint, key)) }
         styleHint(capsHint)
         capsOptions.addArrangedSubview(capsHint)
         capsHint.trailingAnchor.constraint(equalTo: capsOptions.trailingAnchor).isActive = true
@@ -231,11 +239,10 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSToolbarDeleg
 
     private func buildInput() {
         for rule in [KeyRule.leftCommand, .rightCommand] {
-            let label = formLabel(rule.title)
+            let label = formLabel(rule.titleKey)
             let popup = NSPopUpButton(frame: .zero, pullsDown: false)
             popup.target = self
             popup.action = #selector(selectInputSource(_:))
-            popup.setAccessibilityLabel(rule == .leftCommand ? "左 Command 输入源" : "右 Command 输入源")
             popup.menu?.autoenablesItems = false
             popup.lineBreakMode = .byTruncatingTail
             sourceMenus[rule] = popup
@@ -249,6 +256,16 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSToolbarDeleg
     }
 
     private func buildGeneral() {
+        languageMenu.identifier = NSUserInterfaceItemIdentifier("interfaceLanguage")
+        languageMenu.target = self
+        languageMenu.action = #selector(chooseLanguage(_:))
+        for language in AppLanguage.allCases {
+            languageMenu.addItem(withTitle: language.displayName)
+            languageMenu.lastItem?.representedObject = language.rawValue
+            if language == .system { languageMenu.menu?.addItem(.separator()) }
+        }
+        generalPane.addRow(generalSetting("语言", control: languageMenu, details: []))
+
         accessButton.target = self
         accessButton.action = #selector(requestAccess)
         generalPane.addRow(generalSetting("辅助功能权限", control: accessLabel, details: [accessButton]))
@@ -262,18 +279,62 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSToolbarDeleg
 
         menuBarCheckbox.target = self
         menuBarCheckbox.action = #selector(toggleMenuBarIcon)
-        menuBarCheckbox.setAccessibilityHelp("隐藏后，再次打开 HyperHelper 即可进入设置。")
         styleHint(menuBarHint)
         pauseButton.target = self
         pauseButton.action = #selector(togglePause)
         backgroundActions.addArrangedSubview(pauseButton)
-        backgroundActions.addArrangedSubview(NSButton(title: "退出 HyperHelper", target: NSApp,
-                                                     action: #selector(NSApplication.terminate(_:))))
+        backgroundActions.addArrangedSubview(quitButton)
         generalPane.addRow(generalSetting("菜单栏", control: menuBarCheckbox, details: [menuBarHint, backgroundActions]))
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
+
+    @objc private func chooseLanguage(_ sender: NSPopUpButton) {
+        guard let id = sender.selectedItem?.representedObject as? String,
+              let language = AppLanguage(rawValue: id), language != L10n.language else { return }
+        onLanguageChange?(language)
+    }
+
+    func relocalize() {
+        window?.title = L10n.text("HyperHelper 设置")
+        for item in window?.toolbar?.items ?? [] {
+            if let page = SettingsPage(rawValue: item.itemIdentifier.rawValue) { item.label = page.title }
+        }
+        for (label, key) in captions { label.stringValue = L10n.text(key) }
+        languageMenu.setAccessibilityLabel(L10n.text("语言"))
+        languageMenu.item(at: 0)?.title = AppLanguage.system.displayName
+        languageMenu.select(languageMenu.itemArray.first { $0.representedObject as? String == L10n.language.rawValue })
+        loginCheckbox.title = L10n.text("登录时自动启动")
+        loginApprovalButton.title = L10n.text("在系统设置中允许登录时启动…")
+        accessButton.title = L10n.text("前往辅助功能设置…")
+        menuBarCheckbox.title = L10n.text("显示菜单栏图标")
+        menuBarCheckbox.setAccessibilityHelp(L10n.text("隐藏后，再次打开 HyperHelper 即可进入设置。"))
+        menuBarHint.stringValue = L10n.text("再次打开 HyperHelper 即可返回设置。")
+        pauseButton.title = L10n.text("暂停全部规则")
+        quitButton.title = L10n.text("退出 HyperHelper")
+        capsDisclosure.title = L10n.text("Caps 专属组合")
+        capsDisclosure.setAccessibilityLabel(capsDisclosure.title)
+        resetKeyTest()
+        bindingsView.relocalize()
+        for (rule, control) in switches {
+            control.setAccessibilityLabel(rule.accessibilityTitle)
+            control.setAccessibilityHelp(rule.help)
+            control.superview?.toolTip = rule.help
+        }
+        for (rule, menu) in sourceMenus {
+            menu.setAccessibilityLabel(L10n.text(rule == .leftCommand ? "左 Command 输入源" : "右 Command 输入源"))
+        }
+        for (trigger, menu) in chordMenus {
+            guard let rule = KeyRule(rawValue: trigger.rawValue) else { continue }
+            menu.setAccessibilityLabel(L10n.format("%@ 输出的修饰键", rule.title))
+            for item in menu.itemArray {
+                guard let chord = ModifierChord(rawValue: item.tag) else { continue }
+                let suffix = chord == trigger.defaultChord ? L10n.text("（默认）") : ""
+                item.title = "\(chord.symbols)   \(chord.keyNames)\(suffix)"
+            }
+        }
+    }
 
     private func styleHint(_ label: NSTextField) {
         label.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
@@ -287,7 +348,7 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSToolbarDeleg
     }
 
     private func shortcutMapping(_ rule: KeyRule, trigger: ChordTrigger) -> NSStackView {
-        let key = formLabel(rule.title)
+        let key = formLabel(rule.titleKey)
         key.font = .systemFont(ofSize: NSFont.systemFontSize, weight: .medium)
 
         let arrow = NSImageView(image: NSImage(systemSymbolName: "arrow.right", accessibilityDescription: nil)!)
@@ -297,7 +358,6 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSToolbarDeleg
 
         let popup = NSPopUpButton(frame: .zero, pullsDown: false)
         popup.identifier = NSUserInterfaceItemIdentifier(trigger.rawValue + "Chord")
-        popup.setAccessibilityLabel("\(rule.title) 输出的修饰键")
         popup.widthAnchor.constraint(equalToConstant: 108).isActive = true
         // Keep the closed control compact. The menu spells out each modifier.
         let cell = popup.cell as? NSPopUpButtonCell
@@ -305,8 +365,7 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSToolbarDeleg
         cell?.menuItem = NSMenuItem()
         let choices = [trigger.defaultChord] + ModifierChord.allCases.filter { $0 != trigger.defaultChord }
         for chord in choices {
-            let suffix = chord == trigger.defaultChord ? "（默认）" : ""
-            popup.addItem(withTitle: "\(chord.symbols)   \(chord.keyNames)\(suffix)")
+            popup.addItem(withTitle: chord.symbols)
             popup.lastItem?.tag = chord.rawValue
             if chord == trigger.defaultChord { popup.menu?.addItem(.separator()) }
         }
@@ -324,19 +383,17 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSToolbarDeleg
         control.identifier = NSUserInterfaceItemIdentifier(rule.rawValue)
         control.target = self
         control.action = #selector(toggleRule(_:))
-        control.setAccessibilityHelp(rule.help)
-        control.setAccessibilityLabel(rule.accessibilityTitle)
         switches[rule] = control
         let row = NSStackView(views: leading + [control])
         row.alignment = .centerY
         row.spacing = 12
         row.heightAnchor.constraint(greaterThanOrEqualToConstant: 32).isActive = true
-        row.toolTip = rule.help
         return row
     }
 
     private func formLabel(_ title: String) -> NSTextField {
-        let label = NSTextField(labelWithString: title)
+        let label = NSTextField(wrappingLabelWithString: "")
+        captions.append((label, title))
         label.alignment = .right
         label.widthAnchor.constraint(equalToConstant: 120).isActive = true
         return label
@@ -397,7 +454,7 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSToolbarDeleg
                 popup.select(item)
             } else {
                 if target != nil { missingSources.insert(rule) }
-                let placeholder = target == nil ? "选择输入源…" : "已选输入源不可用"
+                let placeholder = target == nil ? L10n.text("选择输入源…") : L10n.text("已选输入源不可用")
                 let item = NSMenuItem(title: placeholder, action: nil, keyEquivalent: "")
                 item.toolTip = target
                 item.isEnabled = false
@@ -417,9 +474,9 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSToolbarDeleg
             popup.isEnabled = enabled && hasSourceOptions
             guard enabled else { continue }
             if !hasSourceOptions {
-                hint = "请在系统设置的「键盘」中启用输入源。"
+                hint = L10n.text("请在系统设置的「键盘」中启用输入源。")
             } else if missingSources.contains(rule) {
-                hint = "请重新选择输入源，或在系统设置的「键盘」中启用原输入源。"
+                hint = L10n.text("请重新选择输入源，或在系统设置的「键盘」中启用原输入源。")
             }
         }
         sourceHint.stringValue = hint ?? ""
@@ -448,19 +505,19 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSToolbarDeleg
         }
         updateSourceControls()
         let hasActiveRules = !rules.isEmpty
-        accessLabel.stringValue = needsAccess ? "未授权" : "已授权"
+        accessLabel.stringValue = needsAccess ? L10n.text("未授权") : L10n.text("已授权")
         accessButton.isHidden = !needsAccess
         let note: String?
         var action: (title: String, selector: Selector)?
         if let issue {
             note = issue
-            if let recovery { action = (recovery.rawValue, #selector(retryCapsMapping)) }
+            if let recovery { action = (recovery.title, #selector(retryCapsMapping)) }
         } else if paused {
-            note = "全部规则已暂停。"
-            action = ("恢复全部规则", #selector(togglePause))
+            note = L10n.text("全部规则已暂停。")
+            action = (L10n.text("恢复全部规则"), #selector(togglePause))
         } else if !hasActiveRules {
-            note = "开启一个组合键或输入法规则即可使用。"
-            action = ("选择组合键", #selector(chooseRule))
+            note = L10n.text("开启一个组合键或输入法规则即可使用。")
+            action = (L10n.text("选择组合键"), #selector(chooseRule))
         } else {
             note = nil
         }
@@ -536,9 +593,9 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSToolbarDeleg
             resetKeyTest()
         } else {
             waitingForTest = true
-            testButton.title = "取消试键"
+            testButton.title = L10n.text("取消试键")
             testButton.setAccessibilityLabel(testButton.title)
-            showTestHint("按住 Caps Lock，半秒内按下 \(trialPartner.title)。")
+            showTestHint(L10n.format("按住 Caps Lock，半秒内按下 %@。", trialPartner.title))
             onTryKeysChange?(true)
         }
         resizeToFit()
@@ -547,7 +604,7 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSToolbarDeleg
     func didRecognizeTestChord() {
         guard waitingForTest else { return }
         resetKeyTest()
-        showTestHint("已识别 \(configuration[.caps].symbols) + \(trialPartner.title)")
+        showTestHint(L10n.format("已识别 %@ + %@", configuration[.caps].symbols, trialPartner.title))
         resizeToFit()
     }
 
@@ -560,8 +617,8 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSToolbarDeleg
 
     private func resetKeyTest() {
         testHint.isHidden = true
-        testButton.title = "试键"
-        testButton.setAccessibilityLabel("试按 Caps 组合键")
+        testButton.title = L10n.text("试键")
+        testButton.setAccessibilityLabel(L10n.text("试按 Caps 组合键"))
         if waitingForTest {
             waitingForTest = false
             onTryKeysChange?(false)

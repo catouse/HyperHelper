@@ -4,7 +4,7 @@
 	classes = {};
 	objectVersion = 77;
 	objects = {
-		000000000000000000000001 = { isa = PBXProject; attributes = { BuildIndependentTargetsInParallel = YES; LastSwiftUpdateCheck = 1600; LastUpgradeCheck = 1600; }; buildConfigurationList = 000000000000000000000014; developmentRegion = "zh-Hans"; knownRegions = ("zh-Hans", en, Base); mainGroup = 000000000000000000000002; preferredProjectObjectVersion = 77; productRefGroup = 000000000000000000000005; projectDirPath = ""; projectRoot = ""; targets = (000000000000000000000008, 000000000000000000000009); };
+		000000000000000000000001 = { isa = PBXProject; attributes = { BuildIndependentTargetsInParallel = YES; LastSwiftUpdateCheck = 1600; LastUpgradeCheck = 1600; }; buildConfigurationList = 000000000000000000000014; developmentRegion = "zh-Hans"; knownRegions = ("zh-Hans", "zh-Hant", en, ja, de, fr, Base); mainGroup = 000000000000000000000002; preferredProjectObjectVersion = 77; productRefGroup = 000000000000000000000005; projectDirPath = ""; projectRoot = ""; targets = (000000000000000000000008, 000000000000000000000009); };
 		000000000000000000000002 = { isa = PBXGroup; children = (000000000000000000000003, 000000000000000000000012, 000000000000000000000004, 000000000000000000000005); sourceTree = "<group>"; };
 		000000000000000000000003 = { isa = PBXFileSystemSynchronizedRootGroup; path = Sources; sourceTree = "<group>"; };
 		000000000000000000000004 = { isa = PBXFileSystemSynchronizedRootGroup; path = Tests; sourceTree = "<group>"; };

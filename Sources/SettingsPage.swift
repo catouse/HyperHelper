@@ -7,9 +7,9 @@ enum SettingsPage: String, CaseIterable {
 
     var title: String {
         switch self {
-        case .chords: "组合键"
-        case .input: "输入法"
-        case .general: "通用"
+        case .chords: L10n.text("组合键")
+        case .input: L10n.text("输入法")
+        case .general: L10n.text("通用")
         }
     }
 
