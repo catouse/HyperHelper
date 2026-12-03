@@ -491,7 +491,7 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSToolbarDeleg
     private func resizeToFit() {
         guard let window else { return }
         window.contentView?.layoutSubtreeIfNeeded()
-        let statusHeight = statusRow.isHidden ? 0 : statusRow.fittingSize.height
+        let statusHeight = statusRow.isHidden ? 0 : statusRow.frame.height
         let contentHeight = ceil(currentPane.frame.height + statusHeight)
 
         let visibleFrame = (window.screen ?? NSScreen.main)?.visibleFrame

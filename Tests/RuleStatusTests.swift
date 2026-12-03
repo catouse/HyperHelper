@@ -41,6 +41,18 @@ final class RuleStatusTests: XCTestCase {
     }
 
     @MainActor
+    func testShortGeneralPaneFitsBelowTheVisibleRecoveryButton() throws {
+        let settings = SettingsWindow()
+        let content = try XCTUnwrap(settings.window?.contentView)
+        settings.selectPage(.general)
+        settings.render(rules: [.caps], paused: true, issue: "无法恢复 Caps 映射", needsAccess: false,
+                        login: .notRegistered, loginError: nil, showMenuBarIcon: true, recovery: .restore)
+        let scroll = try XCTUnwrap(visibleViews(in: content).compactMap { $0 as? NSScrollView }.first)
+        let document = try XCTUnwrap(scroll.documentView)
+        XCTAssertLessThanOrEqual(document.frame.height, scroll.contentSize.height + 1)
+    }
+
+    @MainActor
     func testEmptyRulesLinkFromGeneralToAnEditableRule() throws {
         let settings = SettingsWindow()
         let window = try XCTUnwrap(settings.window)
