@@ -55,6 +55,30 @@ final class SettingsNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testReturningFromAShortViewportClampsTheSavedOffsetToTheNewDocument() throws {
+        let settings = SettingsWindow()
+        let window = try XCTUnwrap(settings.window)
+        let content = try XCTUnwrap(window.contentView)
+        settings.selectPage(.general)
+        let message = String(repeating: "无法更新登录项。", count: 55)
+        settings.render(rules: [.caps], paused: false, issue: nil, needsAccess: false,
+                        login: .notRegistered, loginError: message, showMenuBarIcon: true)
+        let scroll = try XCTUnwrap(descendants(of: content).compactMap { $0 as? NSScrollView }.first)
+        window.setContentSize(NSSize(width: 520, height: 110))
+        content.layoutSubtreeIfNeeded()
+        let clip = scroll.contentView
+        let bottom = clip.constrainBoundsRect(NSRect(x: 0, y: 1000, width: clip.bounds.width,
+                                                     height: clip.bounds.height)).origin
+        clip.scroll(to: bottom)
+        XCTAssertGreaterThan(bottom.y, 0)
+        settings.selectPage(.input)
+        settings.selectPage(.general)
+        let maxOffset = max(0, clip.documentRect.height - clip.bounds.height)
+        XCTAssertLessThan(maxOffset, bottom.y)
+        XCTAssertEqual(clip.bounds.minY, maxOffset, accuracy: 1)
+    }
+
+    @MainActor
     private func descendants(of view: NSView) -> [NSView] {
         view.subviews.flatMap { [$0] + descendants(of: $0) }
     }

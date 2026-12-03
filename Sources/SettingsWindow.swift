@@ -170,7 +170,8 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSToolbarDeleg
         ])
         window?.recalculateKeyViewLoop()
         resizeToFit()
-        clip.scroll(to: pane.scrollOrigin)
+        let restoredBounds = NSRect(origin: pane.scrollOrigin, size: clip.bounds.size)
+        clip.scroll(to: clip.constrainBoundsRect(restoredBounds).origin)
         scrollView.reflectScrolledClipView(clip)
     }
 
