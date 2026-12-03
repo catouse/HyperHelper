@@ -76,8 +76,8 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSToolbarDeleg
     private let testButton = NSButton(title: "试键", target: nil, action: nil)
     private let testHint = NSTextField(wrappingLabelWithString: "")
     private var waitingForTest = false
-    private var neededAccess = false
-    private var justGrantedAccess = false
+    private let accessLabel = NSTextField(labelWithString: "")
+    private let accessButton = NSButton(title: "前往辅助功能设置…", target: nil, action: nil)
     private let loginErrorLabel = NSTextField(wrappingLabelWithString: "")
     private let loginApprovalButton = NSButton(title: "在系统设置中允许登录时启动…", target: nil, action: nil)
 
@@ -249,12 +249,16 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSToolbarDeleg
     }
 
     private func buildGeneral() {
+        accessButton.target = self
+        accessButton.action = #selector(requestAccess)
+        generalPane.addRow(generalSetting("辅助功能权限", control: accessLabel, details: [accessButton]))
+
         loginCheckbox.target = self
         loginCheckbox.action = #selector(toggleLogin)
         loginApprovalButton.target = self
         loginApprovalButton.action = #selector(openLoginSettings)
         styleHint(loginErrorLabel)
-        generalPane.addRow(generalSetting("启动", checkbox: loginCheckbox, details: [loginApprovalButton, loginErrorLabel]))
+        generalPane.addRow(generalSetting("启动", control: loginCheckbox, details: [loginApprovalButton, loginErrorLabel]))
 
         menuBarCheckbox.target = self
         menuBarCheckbox.action = #selector(toggleMenuBarIcon)
@@ -265,7 +269,7 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSToolbarDeleg
         backgroundActions.addArrangedSubview(pauseButton)
         backgroundActions.addArrangedSubview(NSButton(title: "退出 HyperHelper", target: NSApp,
                                                      action: #selector(NSApplication.terminate(_:))))
-        generalPane.addRow(generalSetting("菜单栏", checkbox: menuBarCheckbox, details: [menuBarHint, backgroundActions]))
+        generalPane.addRow(generalSetting("菜单栏", control: menuBarCheckbox, details: [menuBarHint, backgroundActions]))
     }
 
     @available(*, unavailable)
@@ -338,10 +342,10 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSToolbarDeleg
         return label
     }
 
-    private func generalSetting(_ title: String, checkbox: NSButton, details: [NSView]) -> NSView {
+    private func generalSetting(_ title: String, control: NSControl, details: [NSView]) -> NSView {
         let group = NSView()
         let label = formLabel(title)
-        let controls = NSStackView(views: [checkbox] + details)
+        let controls = NSStackView(views: [control] + details)
         controls.orientation = .vertical
         controls.alignment = .leading
         controls.spacing = 6
@@ -351,7 +355,7 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSToolbarDeleg
         }
         NSLayoutConstraint.activate([
             label.leadingAnchor.constraint(equalTo: group.leadingAnchor),
-            label.firstBaselineAnchor.constraint(equalTo: checkbox.firstBaselineAnchor),
+            label.firstBaselineAnchor.constraint(equalTo: control.firstBaselineAnchor),
             controls.leadingAnchor.constraint(equalTo: label.trailingAnchor, constant: 12),
             controls.trailingAnchor.constraint(equalTo: group.trailingAnchor),
             controls.topAnchor.constraint(equalTo: group.topAnchor, constant: 4),
@@ -424,7 +428,7 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSToolbarDeleg
 
     func render(rules: Set<KeyRule>, paused: Bool, issue: String?, needsAccess: Bool,
                 login: SMAppService.Status, loginError: String?, showMenuBarIcon: Bool,
-                canTryKeys: Bool = false, recovery: CapsRecoveryAction? = nil, accessJustGranted: Bool = false,
+                canTryKeys: Bool = false, recovery: CapsRecoveryAction? = nil,
                 configuration: RuleConfiguration = RuleConfiguration(), capsBindings: [CapsBinding] = CapsBinding.presets()) {
         let partner = CapsTrialPartner.preferred(for: capsBindings)
         if self.configuration[.caps] != configuration[.caps] || trialPartner != partner { resetKeyTest() }
@@ -444,22 +448,13 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSToolbarDeleg
         }
         updateSourceControls()
         let hasActiveRules = !rules.isEmpty
-        if needsAccess || paused || !hasActiveRules { justGrantedAccess = false }
-        if (neededAccess || accessJustGranted) && !needsAccess && !paused && hasActiveRules && issue == nil {
-            justGrantedAccess = true
-        }
-        neededAccess = needsAccess
+        accessLabel.stringValue = needsAccess ? "未授权" : "已授权"
+        accessButton.isHidden = !needsAccess
         let note: String?
         var action: (title: String, selector: Selector)?
-        if recovery == .restore, let issue {
+        if let issue {
             note = issue
-            action = (CapsRecoveryAction.restore.rawValue, #selector(retryCapsMapping))
-        } else if needsAccess {
-            note = "在辅助功能中允许 HyperHelper，然后返回此窗口。"
-            action = ("前往辅助功能设置…", #selector(requestAccess))
-        } else if let issue {
-            note = issue
-            if recovery == .repair { action = (CapsRecoveryAction.repair.rawValue, #selector(retryCapsMapping)) }
+            if let recovery { action = (recovery.rawValue, #selector(retryCapsMapping)) }
         } else if paused {
             note = "全部规则已暂停。"
             action = ("恢复全部规则", #selector(togglePause))
@@ -467,7 +462,7 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSToolbarDeleg
             note = "开启一个组合键或输入法规则即可使用。"
             action = ("选择组合键", #selector(chooseRule))
         } else {
-            note = justGrantedAccess ? "辅助功能权限已生效。" : nil
+            note = nil
         }
         statusLabel.stringValue = note ?? ""
         statusButton.title = action?.title ?? ""
@@ -575,7 +570,6 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSToolbarDeleg
 
     func windowDidResignKey(_ notification: Notification) {
         resetKeyTest()
-        justGrantedAccess = false
         resizeToFit()
     }
 

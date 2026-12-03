@@ -8,7 +8,6 @@ final class RuleStatusTests: XCTestCase {
         let settings = SettingsWindow()
         let window = try XCTUnwrap(settings.window)
         var requests: [String] = []
-        settings.onAccess = { requests.append("access") }
         settings.onRetry = { requests.append("retry") }
         settings.onTogglePause = { requests.append("resume") }
 
@@ -20,7 +19,7 @@ final class RuleStatusTests: XCTestCase {
                 settings.render(rules: [.caps], paused: paused, issue: issue, needsAccess: needsAccess,
                                 login: .notRegistered, loginError: nil, showMenuBarIcon: showMenuBarIcon, recovery: recovery)
                 let content = try XCTUnwrap(window.contentView)
-                let titles = ["前往辅助功能设置…", "恢复全部规则", "修复 Caps 映射", "重试恢复 Caps Lock"]
+                let titles = ["恢复全部规则", "修复 Caps 映射", "重试恢复 Caps Lock"]
                 let actions = visibleViews(in: content).compactMap { $0 as? NSButton }.filter { titles.contains($0.title) }
                 XCTAssertEqual(actions.map(\.title), [title])
                 let button = try XCTUnwrap(actions.first)
@@ -34,9 +33,40 @@ final class RuleStatusTests: XCTestCase {
             try checkAction("恢复全部规则", "resume", paused: true)
             try checkAction("恢复全部规则", "resume", paused: true, showMenuBarIcon: true)
             try checkAction("修复 Caps 映射", "retry", issue: "映射失败", recovery: .repair)
-            try checkAction("前往辅助功能设置…", "access", needsAccess: true, issue: "需要授权")
             try checkAction("重试恢复 Caps Lock", "retry", paused: true, issue: "恢复失败", recovery: .restore)
             try checkAction("重试恢复 Caps Lock", "retry", needsAccess: true, issue: "恢复失败", recovery: .restore)
+        }
+    }
+
+    @MainActor
+    func testPermissionStatusAndActionAreConfinedToGeneralAndIndependentOfRules() throws {
+        let settings = SettingsWindow()
+        let content = try XCTUnwrap(settings.window?.contentView)
+        var requests = 0
+        settings.onAccess = { requests += 1 }
+        for rules: Set<KeyRule> in [[.caps], []] {
+            for paused in [false, true] {
+                for needsAccess in [true, false] {
+                    settings.render(rules: rules, paused: paused, issue: nil, needsAccess: needsAccess,
+                                    login: .notRegistered, loginError: nil, showMenuBarIcon: true)
+                    for page in SettingsPage.allCases {
+                        settings.selectPage(page)
+                        let views = visibleViews(in: content)
+                        let labels = views.compactMap { ($0 as? NSTextField)?.stringValue }
+                        XCTAssertEqual(labels.contains("辅助功能权限"), page == .general)
+                        XCTAssertEqual(labels.contains("未授权"), page == .general && needsAccess)
+                        XCTAssertEqual(labels.contains("已授权"), page == .general && !needsAccess)
+                        let actions = views.compactMap { $0 as? NSButton }.filter { $0.title == "前往辅助功能设置…" }
+                        XCTAssertEqual(actions.count, page == .general && needsAccess ? 1 : 0)
+                        if let action = actions.first {
+                            XCTAssertNotNil(action.enclosingScrollView)
+                            let before = requests
+                            XCTAssertTrue(action.sendAction(action.action, to: action.target))
+                            XCTAssertEqual(requests, before + 1)
+                        }
+                    }
+                }
+            }
         }
     }
 

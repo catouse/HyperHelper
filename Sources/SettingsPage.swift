@@ -1,7 +1,7 @@
 import AppKit
 
 enum SettingsPage: String, CaseIterable {
-    case chords, input, general
+    case general, chords, input
 
     var itemID: NSToolbarItem.Identifier { .init(rawValue) }
 

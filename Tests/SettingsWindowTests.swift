@@ -53,10 +53,10 @@ final class SettingsWindowTests: XCTestCase {
         XCTAssertFalse(try XCTUnwrap(settings.window).isVisible)
 
         let toolbar = try XCTUnwrap(settings.window?.toolbar)
-        XCTAssertEqual(toolbar.items.map(\.label), ["组合键", "输入法", "通用"])
+        XCTAssertEqual(toolbar.items.map(\.label), ["通用", "组合键", "输入法"])
         XCTAssertEqual(toolbar.selectedItemIdentifier, SettingsPage.chords.itemID)
         let rightControl = try ruleSwitch(.rightControl, in: content)
-        let general = try XCTUnwrap(toolbar.items.last)
+        let general = try XCTUnwrap(toolbar.items.first)
         XCTAssertTrue(NSApp.sendAction(general.action!, to: general.target, from: general))
         XCTAssertEqual(toolbar.selectedItemIdentifier, SettingsPage.general.itemID)
         XCTAssertNil(rightControl.window)
@@ -84,7 +84,7 @@ final class SettingsWindowTests: XCTestCase {
         XCTAssertTrue(menuBarIcon.sendAction(menuBarIcon.action, to: menuBarIcon.target))
         XCTAssertEqual(requestedVisibility, false)
 
-        settings.render(rules: rules, paused: false, issue: "需要辅助功能权限", needsAccess: true,
+        settings.render(rules: rules, paused: false, issue: nil, needsAccess: true,
                         login: .requiresApproval, loginError: nil, showMenuBarIcon: false)
         let buttons = descendants(of: content).compactMap { $0 as? NSButton }.filter { !$0.isHiddenOrHasHiddenAncestor }
         XCTAssertTrue(buttons.contains { $0.title == "前往辅助功能设置…" })
@@ -392,13 +392,11 @@ final class SettingsWindowTests: XCTestCase {
         let content = try XCTUnwrap(window.contentView)
         var trials: [Bool] = []
         settings.onTryKeysChange = { trials.append($0) }
-        settings.render(rules: [.caps], paused: false, issue: "需要辅助功能权限", needsAccess: true,
+        settings.render(rules: [.caps], paused: false, issue: nil, needsAccess: true,
                         login: .notRegistered, loginError: nil, showMenuBarIcon: true)
-        XCTAssertTrue(visibleText("允许 HyperHelper", in: content))
         XCTAssertFalse(visibleButton("试键", in: content))
         settings.render(rules: [.caps], paused: false, issue: nil, needsAccess: false,
                         login: .notRegistered, loginError: nil, showMenuBarIcon: true, canTryKeys: true)
-        XCTAssertTrue(visibleText("权限已生效", in: content))
         let trial = try button("试键", in: content)
         XCTAssertFalse(trial.isHiddenOrHasHiddenAncestor)
         XCTAssertTrue(trial.sendAction(trial.action, to: trial.target))

@@ -25,15 +25,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         applyRules()
         let defaults = UserDefaults.standard
         let launchEvent = NSAppleEventManager.shared().currentAppleEvent
-        if !preferences.showMenuBarIcon && (service.restorationIssue != nil || Self.isManualOpen(launchEvent)) {
+        if defaults.bool(forKey: "awaitingAccessSetup") {
+            presentSettings(page: .general)
+        } else if !preferences.paused, !preferences.rules.isEmpty,
+                  !defaults.bool(forKey: "didShowAccessHelp"), !AXIsProcessTrusted() {
+            defaults.set(true, forKey: "didShowAccessHelp")
+            presentSettings(page: .general)
+        } else if !preferences.showMenuBarIcon && (service.restorationIssue != nil || Self.isManualOpen(launchEvent)) {
             openSettings()
-        } else if !preferences.paused, !preferences.rules.isEmpty {
-            if !AXIsProcessTrusted(), !defaults.bool(forKey: "didShowAccessHelp") {
-                defaults.set(true, forKey: "didShowAccessHelp")
-                openSettings()
-            } else if defaults.bool(forKey: "awaitingAccessSetup") {
-                openSettings()
-            }
         }
     }
 
@@ -111,6 +110,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func openSettings() {
+        presentSettings()
+    }
+
+    private func presentSettings(page: SettingsPage? = nil) {
         if settings == nil {
             let window = SettingsWindow()
             window.onTryKeysChange = { [weak self] in self?.service.setTestingChord($0) }
@@ -147,6 +150,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             settings = window
             renderInputSources()
         }
+        if let page { settings?.selectPage(page) }
         service.refresh()
         render()
         NSApp.activate(ignoringOtherApps: true)
@@ -171,8 +175,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func render() {
         let rules = preferences.rules
         let paused = preferences.paused
-        let needsAccess = !paused && !rules.isEmpty && !AXIsProcessTrusted()
-        let problem = service.restorationIssue ?? (needsAccess ? "需要辅助功能权限" : issue)
+        let hasAccess = AXIsProcessTrusted()
+        let rulesNeedAccess = !paused && !rules.isEmpty && !hasAccess
+        let settingsIssue = service.restorationIssue ?? (rulesNeedAccess ? nil : issue)
+        let problem = settingsIssue ?? (rulesNeedAccess ? "需要辅助功能权限" : nil)
         let state: String
         let image: NSImage?
         if let problem {
@@ -200,13 +206,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         statusLine.isHidden = problem == nil && (paused || !rules.isEmpty)
         statusSeparator.isHidden = statusLine.isHidden
         let defaults = UserDefaults.standard
-        let accessJustGranted = settings != nil && defaults.bool(forKey: "awaitingAccessSetup")
-            && !paused && !rules.isEmpty && !needsAccess
-        settings?.render(rules: preferences.rules, paused: paused, issue: problem,
-                         needsAccess: needsAccess, login: SMAppService.mainApp.status, loginError: loginError,
+        settings?.render(rules: preferences.rules, paused: paused, issue: settingsIssue,
+                         needsAccess: !hasAccess, login: SMAppService.mainApp.status, loginError: loginError,
                          showMenuBarIcon: preferences.showMenuBarIcon, canTryKeys: service.canTestChord,
-                         recovery: recovery, accessJustGranted: accessJustGranted, configuration: preferences.configuration,
+                         recovery: recovery, configuration: preferences.configuration,
                          capsBindings: preferences.capsBindings)
-        if accessJustGranted { defaults.removeObject(forKey: "awaitingAccessSetup") }
+        if settings != nil, hasAccess, defaults.bool(forKey: "awaitingAccessSetup") {
+            defaults.removeObject(forKey: "awaitingAccessSetup")
+        }
     }
 }
