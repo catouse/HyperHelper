@@ -278,7 +278,7 @@ final class SettingsWindowTests: XCTestCase {
             window.setContentSize(NSSize(width: width, height: 360))
             content.layoutSubtreeIfNeeded()
             let reference = try ruleSwitch(.leftCommand, in: content)
-            let trailing = reference.convert(reference.bounds, to: document).maxX
+            let trailing = document.bounds.maxX - 28
             let switches = descendants(of: document).compactMap { $0 as? NSSwitch }.filter { !$0.isHiddenOrHasHiddenAncestor }
             for control in switches {
                 XCTAssertEqual(control.convert(control.bounds, to: document).maxX, trailing, accuracy: 1,

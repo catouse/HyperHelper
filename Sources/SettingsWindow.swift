@@ -239,6 +239,7 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSToolbarDeleg
             popup.lineBreakMode = .byTruncatingTail
             sourceMenus[rule] = popup
             let row = ruleRow(rule, leading: [label, popup])
+            row.distribution = .fill
             popup.setContentHuggingPriority(.defaultLow, for: .horizontal)
             popup.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
             inputPane.addRow(row)
