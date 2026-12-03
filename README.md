@@ -6,7 +6,7 @@ HyperHelper 是一个 macOS 原生菜单栏应用。你可以把 Caps Lock、Tab
 
 ## 使用
 
-1. 将 HyperHelper.app 放在准备长期使用的位置。要启用登录启动，建议放入“应用程序”。
+1. 从[最新版本](https://github.com/catouse/HyperHelper/releases/latest)下载 macOS 压缩包，解压后将 HyperHelper.app 放在准备长期使用的位置。要启用登录启动，建议放入“应用程序”。
 2. 如果正在使用 Karabiner-Elements，从它的 **Quit, Restart** 退出 Karabiner，避免它继续独占实体键盘。原有配置可以保留。
 3. 打开 HyperHelper。首次需要授权时，应用会打开 **通用** 页。在 **辅助功能权限** 下点击 **前往辅助功能设置…**，在辅助功能中允许 HyperHelper，然后返回设置窗口。若系统要求重新启动应用，退出再打开即可。
 
