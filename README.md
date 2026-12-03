@@ -2,6 +2,8 @@
 
 HyperHelper 是一个 macOS 原生菜单栏应用。你可以把 Caps Lock、Tab 和右 Control 设为组合键，为 Caps 配上自己的快捷操作，或短按左、右 Command 切换输入法。支持 macOS 13 及以上。
 
+<img src="Design/hyper-keys.png" width="520" alt="HyperHelper 的 Hyper键设置页，展示三个触发键的修饰键组合，以及用 Caps + H 向左移动光标的配置示例">
+
 ## 使用
 
 1. 将 HyperHelper.app 放在准备长期使用的位置。要启用登录启动，建议放入“应用程序”。
