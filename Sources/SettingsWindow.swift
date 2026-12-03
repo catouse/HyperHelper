@@ -62,7 +62,6 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSToolbarDeleg
     private var missingSources = Set<KeyRule>()
     private var hasSourceOptions = false
     private let menuBarHint = NSTextField(wrappingLabelWithString: "再次打开 HyperHelper 即可返回设置。")
-    private let restoreHint = NSTextField(wrappingLabelWithString: "")
     private var switches: [KeyRule: NSSwitch] = [:]
     private var configuration = RuleConfiguration()
     private var chordMenus: [ChordTrigger: NSPopUpButton] = [:]
@@ -73,10 +72,7 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSToolbarDeleg
     private let pauseButton = NSButton(title: "暂停全部规则", target: nil, action: nil)
     private let statusRow = NSStackView()
     private let statusLabel = NSTextField(wrappingLabelWithString: "")
-    private let resumeButton = NSButton(title: "恢复全部规则", target: nil, action: nil)
-    private let accessButton = NSButton(title: "前往辅助功能设置…", target: nil, action: nil)
-    private let repairButton = NSButton(title: CapsRecoveryAction.repair.rawValue, target: nil, action: nil)
-    private let retryButton = NSButton(title: CapsRecoveryAction.restore.rawValue, target: nil, action: nil)
+    private let statusButton = NSButton(title: "", target: nil, action: nil)
     private let testButton = NSButton(title: "试键", target: nil, action: nil)
     private let testHint = NSTextField(wrappingLabelWithString: "")
     private var waitingForTest = false
@@ -117,17 +113,10 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSToolbarDeleg
         scrollView.widthAnchor.constraint(equalTo: content.widthAnchor).isActive = true
         window.contentView = content
 
-        accessButton.target = self
-        accessButton.action = #selector(requestAccess)
+        statusButton.target = self
+        statusButton.setContentCompressionResistancePriority(.required, for: .horizontal)
         statusRow.addArrangedSubview(statusLabel)
-        statusRow.addArrangedSubview(accessButton)
-        resumeButton.target = self
-        resumeButton.action = #selector(togglePause)
-        statusRow.addArrangedSubview(resumeButton)
-        repairButton.target = self
-        repairButton.action = #selector(retryCapsMapping)
-        repairButton.setContentCompressionResistancePriority(.required, for: .horizontal)
-        statusRow.addArrangedSubview(repairButton)
+        statusRow.addArrangedSubview(statusButton)
         statusRow.alignment = .centerY
         statusRow.spacing = 12
         statusLabel.setContentHuggingPriority(.defaultLow, for: .horizontal)
@@ -168,6 +157,7 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSToolbarDeleg
     func selectPage(_ page: SettingsPage) {
         guard page != selectedPage || scrollView.documentView == nil else { return }
         currentPane.scrollOrigin = scrollView.documentVisibleRect.origin
+        if selectedPage == .chords, page != .chords { resetKeyTest() }
         selectedPage = page
         window?.toolbar?.selectedItemIdentifier = page.itemID
         let pane = currentPane
@@ -202,10 +192,6 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSToolbarDeleg
             chordsPane.addRow(row)
             if rule == .caps {
                 addHint(testHint, to: chordsPane)
-                addHint(restoreHint, to: chordsPane)
-                retryButton.target = self
-                retryButton.action = #selector(retryCapsMapping)
-                chordsPane.body.addArrangedSubview(retryButton)
             }
         }
         let gestureHint = NSTextField(wrappingLabelWithString: "按住触发键，在半秒内按下另一个键。")
@@ -462,28 +448,36 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSToolbarDeleg
         }
         neededAccess = needsAccess
         let note: String?
-        if needsAccess {
+        var action: (title: String, selector: Selector)?
+        if recovery == .restore, let issue {
+            note = issue
+            action = (CapsRecoveryAction.restore.rawValue, #selector(retryCapsMapping))
+        } else if needsAccess {
             note = "在辅助功能中允许 HyperHelper，然后返回此窗口。"
-        } else if recovery == .restore { note = nil }
-        else if let issue { note = issue }
-        else if paused { note = "全部规则已暂停。" }
-        else if !hasActiveRules { note = "开启下方任一按键规则即可开始使用。" }
-        else { note = justGrantedAccess ? "辅助功能权限已生效。" : nil }
+            action = ("前往辅助功能设置…", #selector(requestAccess))
+        } else if let issue {
+            note = issue
+            if recovery == .repair { action = (CapsRecoveryAction.repair.rawValue, #selector(retryCapsMapping)) }
+        } else if paused {
+            note = "全部规则已暂停。"
+            action = ("恢复全部规则", #selector(togglePause))
+        } else if !hasActiveRules {
+            note = "开启一个组合键或输入法规则即可使用。"
+            action = ("选择组合键", #selector(chooseRule))
+        } else {
+            note = justGrantedAccess ? "辅助功能权限已生效。" : nil
+        }
         statusLabel.stringValue = note ?? ""
+        statusButton.title = action?.title ?? ""
+        statusButton.action = action?.selector
+        statusButton.isHidden = action == nil
         statusRow.isHidden = note == nil
-        restoreHint.stringValue = issue ?? ""
-        restoreHint.isHidden = recovery != .restore || issue == nil
-        accessButton.isHidden = !needsAccess
-        resumeButton.isHidden = !paused || recovery == .restore
-        repairButton.isHidden = recovery != .repair || needsAccess
-        retryButton.isHidden = recovery != .restore
         testButton.isHidden = !canTryKeys || needsAccess || paused || !rules.contains(.caps)
         if testButton.isHidden { resetKeyTest() }
         menuBarCheckbox.state = showMenuBarIcon ? .on : .off
         backgroundActions.isHidden = showMenuBarIcon
         menuBarHint.isHidden = showMenuBarIcon
-        pauseButton.title = paused ? "恢复全部规则" : "暂停全部规则"
-        pauseButton.isHidden = !resumeButton.isHidden
+        pauseButton.isHidden = paused
         loginCheckbox.state = (login == .enabled || login == .requiresApproval) ? .on : .off
         loginApprovalButton.isHidden = login != .requiresApproval
         loginErrorLabel.stringValue = loginError ?? ""
@@ -514,6 +508,14 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSToolbarDeleg
 
     func windowDidChangeScreen(_ notification: Notification) { resizeToFit() }
 
+    @objc private func chooseRule() {
+        selectPage(.chords)
+        if let control = switches[.caps] {
+            window?.makeFirstResponder(control)
+            control.scrollToVisible(control.bounds)
+        }
+    }
+
     @objc private func toggleRule(_ sender: NSSwitch) {
         guard let rule = switches.first(where: { $0.value === sender })?.key else { return }
         onRuleChange?(rule, sender.state == .on)
@@ -532,7 +534,7 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSToolbarDeleg
     }
 
     @objc private func toggleKeyTest() {
-        guard !testButton.isHidden else { return }
+        guard selectedPage == .chords, !testButton.isHidden else { return }
         if waitingForTest {
             resetKeyTest()
         } else {
