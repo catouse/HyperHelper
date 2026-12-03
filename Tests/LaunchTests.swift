@@ -3,6 +3,20 @@ import XCTest
 @testable import HyperHelper
 
 final class LaunchTests: XCTestCase {
+    func testSettingsAtLaunchDefaultsToOffAndRemembersBothChoices() throws {
+        let suite = "HyperHelperTests." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let preferences = RulePreferences(defaults: defaults)
+        XCTAssertFalse(preferences.showSettingsAtLaunch)
+
+        preferences.showSettingsAtLaunch = true
+        let reopened = RulePreferences(defaults: defaults)
+        XCTAssertTrue(reopened.showSettingsAtLaunch)
+        reopened.showSettingsAtLaunch = false
+        XCTAssertFalse(RulePreferences(defaults: defaults).showSettingsAtLaunch)
+    }
+
     @MainActor
     func testManualOpenIsDistinguishedFromBackgroundLaunchReasons() {
         let event = NSAppleEventDescriptor(eventClass: AEEventClass(kCoreEventClass),

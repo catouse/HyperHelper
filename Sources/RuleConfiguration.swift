@@ -94,6 +94,9 @@ final class RulePreferences {
     var showMenuBarIcon: Bool {
         didSet { defaults.set(showMenuBarIcon, forKey: "showMenuBarIcon") }
     }
+    var showSettingsAtLaunch: Bool {
+        didSet { defaults.set(showSettingsAtLaunch, forKey: "showSettingsAtLaunch") }
+    }
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -109,6 +112,7 @@ final class RulePreferences {
         rules = Set(KeyRule.allCases.filter { !disabled.contains($0.rawValue) })
         paused = defaults.bool(forKey: "paused")
         showMenuBarIcon = defaults.object(forKey: "showMenuBarIcon") as? Bool ?? true
+        showSettingsAtLaunch = defaults.bool(forKey: "showSettingsAtLaunch")
     }
 }
 

@@ -40,6 +40,7 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSToolbarDeleg
     var onMenuBarIconChange: ((Bool) -> Void)?
     var onTogglePause: (() -> Void)?
     var onLoginChange: ((Bool) -> Void)?
+    var onShowSettingsAtLaunchChange: ((Bool) -> Void)?
     var onAccess: (() -> Void)?
     var onRetry: (() -> Void)?
     var onTryKeysChange: ((Bool) -> Void)?
@@ -75,6 +76,7 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSToolbarDeleg
     private var chordMenus: [ChordTrigger: NSPopUpButton] = [:]
     private var sourceMenus: [KeyRule: NSPopUpButton] = [:]
     private let loginCheckbox = NSButton(checkboxWithTitle: "", target: nil, action: nil)
+    private let showSettingsAtLaunchCheckbox = NSButton(checkboxWithTitle: "", target: nil, action: nil)
     private let menuBarCheckbox = NSButton(checkboxWithTitle: "", target: nil, action: nil)
     private let backgroundActions = NSStackView()
     private let pauseButton = NSButton(title: "", target: nil, action: nil)
@@ -275,7 +277,10 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSToolbarDeleg
         loginApprovalButton.target = self
         loginApprovalButton.action = #selector(openLoginSettings)
         styleHint(loginErrorLabel)
-        generalPane.addRow(generalSetting("启动", control: loginCheckbox, details: [loginApprovalButton, loginErrorLabel]))
+        showSettingsAtLaunchCheckbox.target = self
+        showSettingsAtLaunchCheckbox.action = #selector(toggleShowSettingsAtLaunch)
+        generalPane.addRow(generalSetting("启动", control: loginCheckbox,
+                                          details: [loginApprovalButton, loginErrorLabel, showSettingsAtLaunchCheckbox]))
 
         menuBarCheckbox.target = self
         menuBarCheckbox.action = #selector(toggleMenuBarIcon)
@@ -306,6 +311,7 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSToolbarDeleg
         languageMenu.item(at: 0)?.title = AppLanguage.system.displayName
         languageMenu.select(languageMenu.itemArray.first { $0.representedObject as? String == L10n.language.rawValue })
         loginCheckbox.title = L10n.text("登录时自动启动")
+        showSettingsAtLaunchCheckbox.title = L10n.text("启动时显示设置面板")
         loginApprovalButton.title = L10n.text("在系统设置中允许登录时启动…")
         accessButton.title = L10n.text("前往辅助功能设置…")
         menuBarCheckbox.title = L10n.text("显示菜单栏图标")
@@ -485,7 +491,7 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSToolbarDeleg
 
     func render(rules: Set<KeyRule>, paused: Bool, issue: String?, needsAccess: Bool,
                 login: SMAppService.Status, loginError: String?, showMenuBarIcon: Bool,
-                canTryKeys: Bool = false, recovery: CapsRecoveryAction? = nil,
+                showSettingsAtLaunch: Bool = false, canTryKeys: Bool = false, recovery: CapsRecoveryAction? = nil,
                 configuration: RuleConfiguration = RuleConfiguration(), capsBindings: [CapsBinding] = CapsBinding.presets()) {
         let partner = CapsTrialPartner.preferred(for: capsBindings)
         if self.configuration[.caps] != configuration[.caps] || trialPartner != partner { resetKeyTest() }
@@ -533,6 +539,7 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSToolbarDeleg
         menuBarHint.isHidden = showMenuBarIcon
         pauseButton.isHidden = paused
         loginCheckbox.state = (login == .enabled || login == .requiresApproval) ? .on : .off
+        showSettingsAtLaunchCheckbox.state = showSettingsAtLaunch ? .on : .off
         loginApprovalButton.isHidden = login != .requiresApproval
         loginErrorLabel.stringValue = loginError ?? ""
         loginErrorLabel.isHidden = loginError == nil
@@ -633,6 +640,7 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSToolbarDeleg
     func windowWillClose(_ notification: Notification) { resetKeyTest() }
 
     @objc private func toggleLogin() { onLoginChange?(loginCheckbox.state == .on) }
+    @objc private func toggleShowSettingsAtLaunch() { onShowSettingsAtLaunchChange?(showSettingsAtLaunchCheckbox.state == .on) }
     @objc private func toggleMenuBarIcon() { onMenuBarIconChange?(menuBarCheckbox.state == .on) }
     @objc private func togglePause() { onTogglePause?() }
     @objc private func requestAccess() { onAccess?() }

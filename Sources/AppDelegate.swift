@@ -32,7 +32,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                   !defaults.bool(forKey: "didShowAccessHelp"), !AXIsProcessTrusted() {
             defaults.set(true, forKey: "didShowAccessHelp")
             presentSettings(page: .general)
-        } else if !preferences.showMenuBarIcon && (service.restorationIssue != nil || Self.isManualOpen(launchEvent)) {
+        } else if preferences.showSettingsAtLaunch
+                    || (!preferences.showMenuBarIcon && (service.restorationIssue != nil || Self.isManualOpen(launchEvent))) {
             openSettings()
         }
     }
@@ -167,6 +168,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             window.onTogglePause = { [weak self] in self?.togglePause() }
             window.onLoginChange = { [weak self] in self?.changeLogin(enabled: $0) }
+            window.onShowSettingsAtLaunchChange = { [weak self] in self?.preferences.showSettingsAtLaunch = $0 }
             window.onAccess = { [weak self] in
                 UserDefaults.standard.set(true, forKey: "awaitingAccessSetup")
                 self?.service.requestAccess()
@@ -236,7 +238,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let loginMessage = loginError.map { L10n.format("无法更新登录项。%@", $0.localizedDescription) }
         settings?.render(rules: rules, paused: paused, issue: settingsIssue,
                          needsAccess: !hasAccess, login: SMAppService.mainApp.status, loginError: loginMessage,
-                         showMenuBarIcon: preferences.showMenuBarIcon, canTryKeys: service.canTestChord,
+                         showMenuBarIcon: preferences.showMenuBarIcon, showSettingsAtLaunch: preferences.showSettingsAtLaunch,
+                         canTryKeys: service.canTestChord,
                          recovery: recovery, configuration: preferences.configuration,
                          capsBindings: preferences.capsBindings)
         if settings != nil, hasAccess, defaults.bool(forKey: "awaitingAccessSetup") {

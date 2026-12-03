@@ -98,6 +98,39 @@ final class SettingsWindowTests: XCTestCase {
     }
 
     @MainActor
+    func testShowSettingsAtLaunchIsIndependentOfOpenAtLogin() throws {
+        let settings = SettingsWindow()
+        settings.selectPage(.general)
+        let content = try XCTUnwrap(settings.window?.contentView)
+        let login = try button("登录时自动启动", in: content)
+        let panel = try button("启动时显示设置面板", in: content)
+        var changes: [Bool] = []
+        settings.onShowSettingsAtLaunchChange = { changes.append($0) }
+        settings.onLoginChange = { _ in XCTFail("Changing the panel preference must not update the login item") }
+
+        settings.render(rules: [.caps], paused: false, issue: nil, needsAccess: false,
+                        login: .notRegistered, loginError: nil, showMenuBarIcon: true)
+        XCTAssertEqual(panel.cell?.accessibilityRole(), .checkBox)
+        XCTAssertEqual(panel.state, .off)
+        panel.performClick(nil)
+        XCTAssertEqual(changes, [true])
+        XCTAssertEqual(login.state, .off)
+        panel.performClick(nil)
+        XCTAssertEqual(changes, [true, false])
+
+        settings.render(rules: [.caps], paused: false, issue: nil, needsAccess: false,
+                        login: .requiresApproval, loginError: nil, showMenuBarIcon: true, showSettingsAtLaunch: true)
+        XCTAssertEqual(panel.state, .on)
+        let approval = try button("在系统设置中允许登录时启动…", in: content)
+        content.layoutSubtreeIfNeeded()
+        XCTAssertEqual(panel.convert(panel.bounds, to: nil).minX, login.convert(login.bounds, to: nil).minX, accuracy: 1)
+        XCTAssertLessThan(panel.convert(panel.bounds, to: nil).midY, approval.convert(approval.bounds, to: nil).midY)
+        panel.performClick(nil)
+        XCTAssertEqual(changes, [true, false, false])
+        XCTAssertEqual(login.state, .on)
+    }
+
+    @MainActor
     func testCapsDisclosureAndRuleActions() throws {
         let settings = SettingsWindow()
         let content = try XCTUnwrap(settings.window?.contentView)
