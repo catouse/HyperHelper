@@ -95,6 +95,41 @@ final class CapsBindingsViewTests: XCTestCase {
     }
 
     @MainActor
+    func testAddingThe31stBindingRevealsItFromTheCollapsedPane() async throws {
+        let settings = SettingsWindow()
+        let window = try XCTUnwrap(settings.window)
+        let content = try XCTUnwrap(window.contentView)
+        window.orderFront(nil)
+        defer { window.orderOut(nil) }
+        var bindings = CapsBinding.sourceKeys.prefix(30).map { CapsBinding(source: $0.code, action: .down) }
+        func render() {
+            settings.render(rules: [.caps], paused: false, issue: nil, needsAccess: false, login: .notRegistered,
+                            loginError: nil, showMenuBarIcon: true, capsBindings: bindings)
+            window.setContentSize(NSSize(width: 520, height: 320))
+            content.layoutSubtreeIfNeeded()
+        }
+        render()
+        settings.onBindingsChange = {
+            bindings = $0
+            render()
+        }
+        defer { settings.onBindingsChange = nil }
+
+        let add: NSButton = try control("addCapsBinding", in: content)
+        add.performClick(nil)
+        let sheet = try XCTUnwrap(window.attachedSheet)
+        try await respond("添加", to: sheet, on: window)
+        XCTAssertEqual(bindings.count, 31)
+        let added = try XCTUnwrap(bindings.last)
+        let edit: NSButton = try control("editCapsBinding\(added.source)", in: content)
+        let scroll = try XCTUnwrap(edit.enclosingScrollView)
+        let document = try XCTUnwrap(scroll.documentView)
+        XCTAssertGreaterThan(scroll.documentVisibleRect.minY, 0)
+        XCTAssertTrue(scroll.documentVisibleRect.insetBy(dx: -1, dy: -1)
+            .contains(edit.convert(edit.bounds, to: document)))
+    }
+
+    @MainActor
     private func respond(_ title: String, to sheet: NSWindow, on host: NSWindow) async throws {
         let button = try XCTUnwrap(descendants(try XCTUnwrap(sheet.contentView)).compactMap { $0 as? NSButton }
             .first { $0.title == title })

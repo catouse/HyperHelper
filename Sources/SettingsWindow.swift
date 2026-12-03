@@ -57,7 +57,7 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSToolbarDeleg
     private let capsOptions = NSStackView()
     private let bindingsView = CapsBindingsView()
     private var trialPartner = CapsTrialPartner.j
-    private let capsDisclosure = NSButton(title: KeyRule.caps.title, target: nil, action: nil)
+    private let capsDisclosure = NSButton(title: "Caps 专属组合", target: nil, action: nil)
     private let sourceHint = NSTextField(wrappingLabelWithString: "")
     private var missingSources = Set<KeyRule>()
     private var hasSourceOptions = false
@@ -67,8 +67,8 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSToolbarDeleg
     private var configuration = RuleConfiguration()
     private var chordMenus: [ChordTrigger: NSPopUpButton] = [:]
     private var sourceMenus: [KeyRule: NSPopUpButton] = [:]
-    private let loginSwitch = NSSwitch()
-    private let menuBarSwitch = NSSwitch()
+    private let loginCheckbox = NSButton(checkboxWithTitle: "登录时自动启动", target: nil, action: nil)
+    private let menuBarCheckbox = NSButton(checkboxWithTitle: "显示菜单栏图标", target: nil, action: nil)
     private let backgroundActions = NSStackView()
     private let pauseButton = NSButton(title: "暂停全部规则", target: nil, action: nil)
     private let statusRow = NSStackView()
@@ -185,25 +185,41 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSToolbarDeleg
     }
 
     private func buildChords() {
-        addSection("Hyper 组合键", action: bindingsView.addButton, hint: "按住触发键，在半秒内按下另一个键。")
         capsDisclosure.isBordered = false
         capsDisclosure.imagePosition = .imageLeading
         capsDisclosure.imageHugsTitle = true
         capsDisclosure.target = self
         capsDisclosure.action = #selector(toggleCapsOptions)
         capsDisclosure.setAccessibilityRole(.disclosureTriangle)
-        capsDisclosure.setAccessibilityLabel("Caps Lock 选项")
+        capsDisclosure.setAccessibilityLabel("Caps 专属组合")
         testButton.target = self
         testButton.action = #selector(toggleKeyTest)
         testButton.setAccessibilityLabel("试按 Caps 组合键")
-        let capsRow = ruleRow(.caps)
-        capsRow.insertArrangedSubview(testButton, at: 2)
-        chordsPane.addRow(capsRow)
-        addHint(testHint, to: chordsPane)
-        addHint(restoreHint, to: chordsPane)
-        retryButton.target = self
-        retryButton.action = #selector(retryCapsMapping)
-        chordsPane.body.addArrangedSubview(retryButton)
+        for rule in [KeyRule.caps, .tab, .rightControl] {
+            guard let trigger = ChordTrigger(rawValue: rule.rawValue) else { continue }
+            let row = ruleRow(rule, leading: [shortcutMapping(rule, trigger: trigger), NSView()])
+            if rule == .caps { row.insertArrangedSubview(testButton, at: 1) }
+            chordsPane.addRow(row)
+            if rule == .caps {
+                addHint(testHint, to: chordsPane)
+                addHint(restoreHint, to: chordsPane)
+                retryButton.target = self
+                retryButton.action = #selector(retryCapsMapping)
+                chordsPane.body.addArrangedSubview(retryButton)
+            }
+        }
+        let gestureHint = NSTextField(wrappingLabelWithString: "按住触发键，在半秒内按下另一个键。")
+        styleHint(gestureHint)
+        chordsPane.addRow(gestureHint)
+        chordsPane.body.setCustomSpacing(16, after: gestureHint)
+
+        let divider = NSBox()
+        divider.boxType = .separator
+        chordsPane.addRow(divider)
+        chordsPane.body.setCustomSpacing(12, after: divider)
+        let details = NSStackView(views: [capsDisclosure, NSView(), bindingsView.addButton])
+        details.alignment = .centerY
+        chordsPane.addRow(details)
 
         capsOptions.orientation = .vertical
         capsOptions.alignment = .leading
@@ -224,14 +240,11 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSToolbarDeleg
         capsHint.trailingAnchor.constraint(equalTo: capsOptions.trailingAnchor).isActive = true
         chordsPane.addRow(capsOptions)
         setCapsOptionsExpanded(false)
-        chordsPane.addRow(ruleRow(.tab))
-        chordsPane.addRow(ruleRow(.rightControl))
-
     }
 
     private func buildInput() {
         for rule in [KeyRule.leftCommand, .rightCommand] {
-            let row = ruleRow(rule)
+            let label = formLabel(rule.title)
             let popup = NSPopUpButton(frame: .zero, pullsDown: false)
             popup.target = self
             popup.action = #selector(selectInputSource(_:))
@@ -239,56 +252,36 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSToolbarDeleg
             popup.menu?.autoenablesItems = false
             popup.lineBreakMode = .byTruncatingTail
             sourceMenus[rule] = popup
-            row.insertArrangedSubview(popup, at: 1)
+            let row = ruleRow(rule, leading: [label, popup])
+            popup.setContentHuggingPriority(.defaultLow, for: .horizontal)
             popup.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
             inputPane.addRow(row)
-            popup.leadingAnchor.constraint(equalTo: row.leadingAnchor, constant: 120).isActive = true
         }
         addHint(sourceHint, to: inputPane)
-
     }
 
     private func buildGeneral() {
-        menuBarSwitch.target = self
-        menuBarSwitch.action = #selector(toggleMenuBarIcon)
-        menuBarSwitch.setAccessibilityHelp("隐藏后，再次打开 HyperHelper 即可进入设置。")
-        generalPane.addRow(switchRow(title: "显示菜单栏图标", control: menuBarSwitch))
-        addHint(menuBarHint, to: generalPane)
+        loginCheckbox.target = self
+        loginCheckbox.action = #selector(toggleLogin)
+        loginApprovalButton.target = self
+        loginApprovalButton.action = #selector(openLoginSettings)
+        styleHint(loginErrorLabel)
+        generalPane.addRow(generalSetting("启动", checkbox: loginCheckbox, details: [loginApprovalButton, loginErrorLabel]))
+
+        menuBarCheckbox.target = self
+        menuBarCheckbox.action = #selector(toggleMenuBarIcon)
+        menuBarCheckbox.setAccessibilityHelp("隐藏后，再次打开 HyperHelper 即可进入设置。")
+        styleHint(menuBarHint)
         pauseButton.target = self
         pauseButton.action = #selector(togglePause)
         backgroundActions.addArrangedSubview(pauseButton)
         backgroundActions.addArrangedSubview(NSButton(title: "退出 HyperHelper", target: NSApp,
                                                      action: #selector(NSApplication.terminate(_:))))
-        generalPane.body.addArrangedSubview(backgroundActions)
-        loginSwitch.target = self
-        loginSwitch.action = #selector(toggleLogin)
-        generalPane.addRow(switchRow(title: "登录时自动启动", control: loginSwitch))
-        loginApprovalButton.target = self
-        loginApprovalButton.action = #selector(openLoginSettings)
-        generalPane.body.addArrangedSubview(loginApprovalButton)
-        addHint(loginErrorLabel, to: generalPane)
+        generalPane.addRow(generalSetting("菜单栏", checkbox: menuBarCheckbox, details: [menuBarHint, backgroundActions]))
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
-
-    private func addSection(_ title: String, action: NSButton?, hint: String?) {
-        let heading = NSTextField(labelWithString: title)
-        heading.font = .systemFont(ofSize: 15, weight: .semibold)
-        heading.setAccessibilityRole(NSAccessibility.Role(rawValue: "AXHeading"))
-        if let action {
-            let row = NSStackView(views: [heading, NSView(), action])
-            row.alignment = .centerY
-            chordsPane.addRow(row)
-        } else {
-            chordsPane.addRow(heading)
-        }
-        if let hint {
-            let label = NSTextField(wrappingLabelWithString: hint)
-            styleHint(label)
-            chordsPane.addRow(label)
-        }
-    }
 
     private func styleHint(_ label: NSTextField) {
         label.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
@@ -302,10 +295,8 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSToolbarDeleg
     }
 
     private func shortcutMapping(_ rule: KeyRule, trigger: ChordTrigger) -> NSStackView {
-        let key: NSControl = rule == .caps ? capsDisclosure : NSTextField(labelWithString: rule.title)
+        let key = formLabel(rule.title)
         key.font = .systemFont(ofSize: NSFont.systemFontSize, weight: .medium)
-        key.alignment = .left
-        key.widthAnchor.constraint(equalToConstant: 100).isActive = true
 
         let arrow = NSImageView(image: NSImage(systemSymbolName: "arrow.right", accessibilityDescription: nil)!)
         arrow.symbolConfiguration = .init(pointSize: 10, weight: .regular)
@@ -336,28 +327,52 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSToolbarDeleg
         return mapping
     }
 
-    private func ruleRow(_ rule: KeyRule) -> NSStackView {
+    private func ruleRow(_ rule: KeyRule, leading: [NSView]) -> NSStackView {
         let control = NSSwitch()
         control.identifier = NSUserInterfaceItemIdentifier(rule.rawValue)
         control.target = self
         control.action = #selector(toggleRule(_:))
         control.setAccessibilityHelp(rule.help)
-        switches[rule] = control
-        let leading = ChordTrigger(rawValue: rule.rawValue).map { shortcutMapping(rule, trigger: $0) }
-        let row = switchRow(title: rule.title, control: control, leading: leading)
         control.setAccessibilityLabel(rule.accessibilityTitle)
+        switches[rule] = control
+        let row = NSStackView(views: leading + [control])
+        row.alignment = .centerY
+        row.spacing = 12
+        row.heightAnchor.constraint(greaterThanOrEqualToConstant: 32).isActive = true
         row.toolTip = rule.help
         return row
     }
 
-    private func switchRow(title: String, control: NSSwitch, leading: NSView? = nil) -> NSStackView {
-        let label = leading ?? NSTextField(labelWithString: title)
-        control.setAccessibilityLabel(title)
-        let row = NSStackView(views: [label, NSView(), control])
-        row.alignment = .centerY
-        row.spacing = 10
-        row.heightAnchor.constraint(greaterThanOrEqualToConstant: 30).isActive = true
-        return row
+    private func formLabel(_ title: String) -> NSTextField {
+        let label = NSTextField(labelWithString: title)
+        label.alignment = .right
+        label.widthAnchor.constraint(equalToConstant: 120).isActive = true
+        return label
+    }
+
+    private func generalSetting(_ title: String, checkbox: NSButton, details: [NSView]) -> NSView {
+        let group = NSView()
+        let label = formLabel(title)
+        let controls = NSStackView(views: [checkbox] + details)
+        controls.orientation = .vertical
+        controls.alignment = .leading
+        controls.spacing = 6
+        for child in [label, controls] {
+            child.translatesAutoresizingMaskIntoConstraints = false
+            group.addSubview(child)
+        }
+        NSLayoutConstraint.activate([
+            label.leadingAnchor.constraint(equalTo: group.leadingAnchor),
+            label.firstBaselineAnchor.constraint(equalTo: checkbox.firstBaselineAnchor),
+            controls.leadingAnchor.constraint(equalTo: label.trailingAnchor, constant: 12),
+            controls.trailingAnchor.constraint(equalTo: group.trailingAnchor),
+            controls.topAnchor.constraint(equalTo: group.topAnchor, constant: 4),
+            controls.bottomAnchor.constraint(equalTo: group.bottomAnchor, constant: -4)
+        ])
+        for hint in details.compactMap({ $0 as? NSTextField }) {
+            hint.widthAnchor.constraint(equalTo: controls.widthAnchor).isActive = true
+        }
+        return group
     }
 
     private func setCapsOptionsExpanded(_ expanded: Bool) {
@@ -464,12 +479,12 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSToolbarDeleg
         retryButton.isHidden = recovery != .restore
         testButton.isHidden = !canTryKeys || needsAccess || paused || !rules.contains(.caps)
         if testButton.isHidden { resetKeyTest() }
-        menuBarSwitch.state = showMenuBarIcon ? .on : .off
+        menuBarCheckbox.state = showMenuBarIcon ? .on : .off
         backgroundActions.isHidden = showMenuBarIcon
         menuBarHint.isHidden = showMenuBarIcon
         pauseButton.title = paused ? "恢复全部规则" : "暂停全部规则"
         pauseButton.isHidden = !resumeButton.isHidden
-        loginSwitch.state = (login == .enabled || login == .requiresApproval) ? .on : .off
+        loginCheckbox.state = (login == .enabled || login == .requiresApproval) ? .on : .off
         loginApprovalButton.isHidden = login != .requiresApproval
         loginErrorLabel.stringValue = loginError ?? ""
         loginErrorLabel.isHidden = loginError == nil
@@ -562,8 +577,8 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSToolbarDeleg
 
     func windowWillClose(_ notification: Notification) { resetKeyTest() }
 
-    @objc private func toggleLogin() { onLoginChange?(loginSwitch.state == .on) }
-    @objc private func toggleMenuBarIcon() { onMenuBarIconChange?(menuBarSwitch.state == .on) }
+    @objc private func toggleLogin() { onLoginChange?(loginCheckbox.state == .on) }
+    @objc private func toggleMenuBarIcon() { onMenuBarIconChange?(menuBarCheckbox.state == .on) }
     @objc private func togglePause() { onTogglePause?() }
     @objc private func requestAccess() { onAccess?() }
     @objc private func retryCapsMapping() { onRetry?() }

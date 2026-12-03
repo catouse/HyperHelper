@@ -4,7 +4,7 @@ final class CapsBindingsView: NSStackView {
     var onChange: (([CapsBinding]) -> Void)?
     private(set) var bindings: [CapsBinding] = []
     private var capsEnabled = true
-    let addButton = NSButton(title: "添加 Caps 组合键…", target: nil, action: nil)
+    let addButton = NSButton(title: "添加…", target: nil, action: nil)
     private var rows: [(output: NSTextField, edit: NSButton, toggle: NSSwitch)] = []
 
     init() {
@@ -12,6 +12,7 @@ final class CapsBindingsView: NSStackView {
         orientation = .vertical
         alignment = .leading
         spacing = 4
+        addButton.setAccessibilityLabel("添加 Caps 组合键")
         addButton.target = self
         addButton.action = #selector(addBinding(_:))
         addButton.identifier = NSUserInterfaceItemIdentifier("addCapsBinding")

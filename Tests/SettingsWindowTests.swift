@@ -60,9 +60,19 @@ final class SettingsWindowTests: XCTestCase {
         XCTAssertTrue(NSApp.sendAction(general.action!, to: general.target, from: general))
         XCTAssertEqual(toolbar.selectedItemIdentifier, SettingsPage.general.itemID)
         XCTAssertNil(rightControl.window)
-        let switches = descendants(of: content).compactMap { $0 as? NSSwitch }
-        let login = try XCTUnwrap(switches.first { $0.accessibilityLabel() == "登录时自动启动" })
-        let menuBarIcon = try XCTUnwrap(switches.first { $0.accessibilityLabel() == "显示菜单栏图标" })
+        let login = try button("登录时自动启动", in: content)
+        let menuBarIcon = try button("显示菜单栏图标", in: content)
+        XCTAssertEqual(login.cell?.accessibilityRole(), .checkBox)
+        XCTAssertEqual(menuBarIcon.cell?.accessibilityRole(), .checkBox)
+        content.layoutSubtreeIfNeeded()
+        XCTAssertEqual(login.convert(login.bounds, to: content).minX, menuBarIcon.convert(menuBarIcon.bounds, to: content).minX, accuracy: 1)
+        XCTAssertGreaterThan(login.convert(login.bounds, to: nil).midY, menuBarIcon.convert(menuBarIcon.bounds, to: nil).midY)
+        var requestedLogin: Bool?
+        settings.onLoginChange = { requestedLogin = $0 }
+        login.performClick(nil)
+        XCTAssertEqual(requestedLogin, true)
+        login.performClick(nil)
+        XCTAssertEqual(requestedLogin, false)
         XCTAssertEqual(rightControl.state, .off)
         XCTAssertEqual(login.state, .off)
         XCTAssertEqual(menuBarIcon.state, .on)
@@ -117,8 +127,12 @@ final class SettingsWindowTests: XCTestCase {
             }
             XCTAssertEqual(outputX[0], outputX[1], accuracy: 1)
             XCTAssertEqual(outputX[0], outputX[2], accuracy: 1)
+            let rightControl = try ruleSwitch(.rightControl, in: content)
+            let add = try button("添加…", in: content)
+            XCTAssertLessThan(disclosure.convert(disclosure.bounds, to: nil).midY,
+                              rightControl.convert(rightControl.bounds, to: nil).midY)
             XCTAssertEqual(disclosure.convert(disclosure.bounds, to: content).midY,
-                           caps.convert(caps.bounds, to: content).midY, accuracy: 2)
+                           add.convert(add.bounds, to: content).midY, accuracy: 2)
         }
         XCTAssertEqual(visibleRuleControls().count, 3)
         XCTAssertFalse(disclosure.isAccessibilityExpanded())
@@ -128,7 +142,7 @@ final class SettingsWindowTests: XCTestCase {
         XCTAssertEqual(visibleRuleControls().count, 5)
         XCTAssertTrue(disclosure.isAccessibilityExpanded())
         XCTAssertTrue(visibleText("切换大写锁定", in: content))
-        XCTAssertGreaterThan(capsToTabDistance(), collapsedDistance + caps.bounds.height)
+        XCTAssertEqual(capsToTabDistance(), collapsedDistance, accuracy: 1)
 
         var requestedRule: KeyRule?
         var requestedState: Bool?
@@ -273,7 +287,13 @@ final class SettingsWindowTests: XCTestCase {
             let menus = descendants(of: document).compactMap { $0 as? NSPopUpButton }
                 .filter { $0.accessibilityLabel()?.hasSuffix("输入源") == true }
             XCTAssertEqual(menus.count, 2)
+            let left = try XCTUnwrap(menus.first)
+            let labels = descendants(of: document).compactMap { $0 as? NSTextField }
+                .filter { ["短按左 ⌘", "短按右 ⌘"].contains($0.stringValue) }
+            XCTAssertEqual(labels.count, 2)
+            XCTAssertTrue(labels.allSatisfy { $0.alignment == .right })
             for menu in menus {
+                XCTAssertEqual(menu.convert(menu.bounds, to: document).minX, left.convert(left.bounds, to: document).minX, accuracy: 1)
                 XCTAssertGreaterThan(menu.bounds.width, 0)
                 XCTAssertLessThan(menu.convert(menu.bounds, to: document).maxX, reference.convert(reference.bounds, to: document).minX)
                 XCTAssertEqual(menu.titleOfSelectedItem, name)
@@ -420,7 +440,7 @@ final class SettingsWindowTests: XCTestCase {
     @MainActor
     private func capsDisclosure(in content: NSView) throws -> NSButton {
         try XCTUnwrap(descendants(of: content).compactMap { $0 as? NSButton }.first {
-            $0.accessibilityLabel() == "Caps Lock 选项" && !$0.isHiddenOrHasHiddenAncestor
+            $0.accessibilityLabel() == "Caps 专属组合" && !$0.isHiddenOrHasHiddenAncestor
         })
     }
 
